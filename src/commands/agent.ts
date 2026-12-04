@@ -1514,7 +1514,7 @@ const AGENT_SUMMARIES: Record<string, string> = {
   "agent channels whatsapp": "reveal and rotate the WhatsApp inbound webhook secret",
   "agent channels voice": "the telephone voice channel: readiness and settings (Enterprise)",
   "agent channels voice settings": "read and replace the voice channel's settings",
-  "agent compliance": "an agent's model card, snapshots and reports",
+  "agent compliance": "an agent's system description, snapshots and reports",
   "agent connections": "provider connections private to one agent (Enterprise)",
   "agent conversations": "manage an agent's conversations",
   "agent events": "manage an agent's event sources",

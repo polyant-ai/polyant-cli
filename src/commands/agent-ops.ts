@@ -938,11 +938,11 @@ async function agentGovernanceEvents(args: string[], context: CommandContext | u
 
 // --- compliance ------------------------------------------------------------------
 
-async function complianceModelCard(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
-  const slug = requireSlug(args, "compliance model-card");
-  assertKnown(args.slice(1), {}, "agent compliance model-card option");
+async function complianceSystem(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
+  const slug = requireSlug(args, "compliance system");
+  assertKnown(args.slice(1), {}, "agent compliance system option");
   const scope = await scopeFor(deps, context, "read");
-  const res = await call(deps, scope, { path: agentPath(slug, "/compliance/model-card") });
+  const res = await call(deps, scope, { path: agentPath(slug, "/compliance/system") });
   writeRawResponse(deps.io, res.raw);
 }
 
@@ -1528,10 +1528,10 @@ enforcement is block, warn or log. The engine answers 400 for anything else.`,
     },
   },
   compliance: {
-    "model-card": {
-      summary: "show an agent's model card",
-      usage: "Usage: polyant-cli agent compliance model-card <slug>",
-      action: complianceModelCard,
+    system: {
+      summary: "show the agent as its configuration describes it: model, capabilities, policies, interventions",
+      usage: "Usage: polyant-cli agent compliance system <slug>",
+      action: complianceSystem,
     },
     snapshots: {
       summary: "list configuration snapshots, show one, or take one",
