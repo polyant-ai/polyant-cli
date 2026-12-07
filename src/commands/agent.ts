@@ -40,6 +40,7 @@ import { AGENT_FAMILY_EXTRAS } from "./agent-ops.js";
 import { agentSharedKnowledgeFamily } from "./knowledge-library.js";
 import { agentSupervisionFamily } from "./supervision.js";
 import { agentBudgetFamily } from "./budget.js";
+import { agentVersionsFamily } from "./agent-versions.js";
 import { agentVoiceFamily } from "./voice.js";
 import { conversationReviewLeaves } from "./conversation-review.js";
 import { agentProvidersLeaf } from "./providers.js";
@@ -1514,7 +1515,7 @@ const AGENT_SUMMARIES: Record<string, string> = {
   "agent channels whatsapp": "reveal and rotate the WhatsApp inbound webhook secret",
   "agent channels voice": "the telephone voice channel: readiness and settings (Enterprise)",
   "agent channels voice settings": "read and replace the voice channel's settings",
-  "agent compliance": "an agent's system description, snapshots and reports",
+  "agent compliance": "an agent's system description and compliance reports",
   "agent connections": "provider connections private to one agent (Enterprise)",
   "agent conversations": "manage an agent's conversations",
   "agent events": "manage an agent's event sources",
@@ -1534,6 +1535,7 @@ const AGENT_SUMMARIES: Record<string, string> = {
   "agent skills env": "manage a skill's environment on one agent",
   "agent tasks": "manage an agent's scheduled tasks",
   "agent tools": "manage an agent's tools",
+  "agent versions": "saved versions of an agent's configuration: list, compare, save, restore (Enterprise)",
 };
 
 /**
@@ -1553,6 +1555,7 @@ export function createAgentCommand(overrides: Partial<AgentCommandDependencies> 
       ...agentSupervisionFamily,
       "shared-knowledge": agentSharedKnowledgeFamily,
       budget: agentBudgetFamily,
+      versions: agentVersionsFamily,
       providers: agentProvidersLeaf,
       "provider-roles": agentProviderRolesFamily,
       connections: agentConnectionsFamily,
