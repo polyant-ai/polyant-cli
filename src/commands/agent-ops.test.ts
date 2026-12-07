@@ -647,6 +647,27 @@ describe("agent governance", () => {
   });
 });
 
+describe("agent compliance system", () => {
+  it("reads the computed system description and prints it as sent", async () => {
+    const description = { agent: { slug: "acme" }, provider: { id: "nebius", model: "m-1" } };
+    const h = harness([response(description)]);
+
+    await leaf(h.command, ["compliance", "system"])(["acme"], context({ yes: true }));
+
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]).toMatchObject({ path: "/api/instances/acme/compliance/system" });
+    expect(h.calls[0].method ?? "GET").toBe("GET");
+    expect(h.out.join("")).toBe(JSON.stringify(description));
+  });
+
+  it("refuses an option before sending", async () => {
+    const h = harness([]);
+
+    await expect(leaf(h.command, ["compliance", "system"])(["acme", "--set", "x"], context({ yes: true }))).rejects.toThrow();
+    expect(h.calls).toHaveLength(0);
+  });
+});
+
 describe("agent compliance reports", () => {
   it.each(["0", "-1", "1.5", "two"])("refuses --snapshot %j before sending", async (value) => {
     const h = harness([]);
