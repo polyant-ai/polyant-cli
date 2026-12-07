@@ -669,26 +669,45 @@ describe("agent compliance system", () => {
 });
 
 describe("agent compliance reports", () => {
-  it.each(["0", "-1", "1.5", "two"])("refuses --snapshot %j before sending", async (value) => {
+  it.each(["0", "-1", "1.5", "two"])("refuses --version %j before sending", async (value) => {
     const h = harness([]);
 
     await expect(
       leaf(h.command, ["compliance", "reports"])(
-        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--snapshot", value],
+        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--version", value],
         context({ yes: true }),
       ),
-    ).rejects.toThrow(/--snapshot needs a positive integer/);
+    ).rejects.toThrow(/--version needs a positive integer/);
     expect(h.calls).toHaveLength(0);
   });
 
-  it("sends the snapshot version as a number", async () => {
+  it("sends the saved version as a number under the engine's field name", async () => {
     const h = harness([response({ id: "r-1" }, 201)]);
 
     await leaf(h.command, ["compliance", "reports"])(
-      ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--snapshot", "3"],
+      ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--version", "3"],
       context({ yes: true }),
     );
 
-    expect(h.calls[0].body).toMatchObject({ snapshotVersion: 3 });
+    expect(h.calls[0].body).toEqual({ periodFrom: "2026-01-01", periodTo: "2026-02-01", version: 3 });
+  });
+
+  // The engine's report schema is strict: a leftover snapshotVersion would be a 400.
+  it("refuses the old --snapshot flag and points at --version, before sending", async () => {
+    const h = harness([]);
+
+    await expect(
+      leaf(h.command, ["compliance", "reports"])(
+        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--snapshot", "3"],
+        context({ yes: true }),
+      ),
+    ).rejects.toThrow(/--snapshot is gone.*Use --version <n>/);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("no longer serves compliance snapshots", () => {
+    const h = harness([]);
+
+    expect(h.command.children?.compliance?.children?.snapshots).toBeUndefined();
   });
 });

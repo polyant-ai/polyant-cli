@@ -67,7 +67,7 @@ actions — `agent delete`, `channels remove`, `channels whatsapp rotate`,
 `memory clear`, `optouts opt-in`, `workspace delete`, `role delete`,
 `member remove`, `workspace skills revoke`, `workspace plugins revoke`,
 `dev token revoke`, `agent provider-roles unbind`, `agent connections delete`,
-`org provider-roles unbind`, `org ambient-aws revoke`, and any non-GET `api` DELETE — additionally require
+`org provider-roles unbind`, `org ambient-aws revoke`, `agent versions restore`, and any non-GET `api` DELETE — additionally require
 `--confirm <name>` matching the thing being destroyed.
 
 ## Before the first command

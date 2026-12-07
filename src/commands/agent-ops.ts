@@ -946,40 +946,16 @@ async function complianceSystem(args: string[], context: CommandContext | undefi
   writeRawResponse(deps.io, res.raw);
 }
 
-async function complianceSnapshots(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
-  const slug = requireSlug(args, "compliance snapshots");
-  const options = args.slice(1);
-  assertKnown(options, { value: ["--version", "--label", "--confirm"], boolean: ["--take"] }, "agent compliance snapshots option");
-  const version = takeValue(options, "--version");
-
-  if (options.includes("--take")) {
-    const label = takeValue(options, "--label");
-    const scope = await scopeFor(deps, context);
-    const plan = {
-      title: `Take a compliance snapshot of ${slug}`,
-      changes: ["Freeze the agent's current configuration as an immutable, numbered version."],
-    };
-    if (!(await preflight(deps, scope, context, options, plan))) return;
-    const res = await call(deps, scope, {
-      method: "POST",
-      path: agentPath(slug, "/compliance/snapshots"),
-      body: label === undefined ? {} : { label },
-    });
-    return writeRawResponse(deps.io, res.raw);
-  }
-
-  const scope = await scopeFor(deps, context, "read");
-  const path = version === undefined
-    ? agentPath(slug, "/compliance/snapshots")
-    : agentPath(slug, `/compliance/snapshots/${encodeURIComponent(version)}`);
-  const res = await call(deps, scope, { path });
-  writeRawResponse(deps.io, res.raw);
-}
-
 async function complianceReports(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
   const slug = requireSlug(args, "compliance reports");
   const options = args.slice(1);
-  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--snapshot", "--confirm"] }, "agent compliance reports option");
+  // Before the engine numbered saved versions, a report named a compliance snapshot.
+  if (options.includes("--snapshot")) {
+    throw new ConfigError(
+      "--snapshot is gone: compliance snapshots became saved versions. Use --version <n>; `polyant-cli agent versions list <slug>` lists them.",
+    );
+  }
+  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--version", "--confirm"] }, "agent compliance reports option");
   const id = takeValue(options, "--id");
   const from = takeValue(options, "--from");
   const to = takeValue(options, "--to");
@@ -988,8 +964,8 @@ async function complianceReports(args: string[], context: CommandContext | undef
     if (from === undefined || to === undefined) {
       throw new ConfigError("Generating a report needs both --from <iso> and --to <iso>.");
     }
-    // A snapshot is numbered from 1; the engine answers 400 for anything that is not an integer.
-    const snapshot = positiveInteger(takeValue(options, "--snapshot"), "--snapshot");
+    // A version is numbered from 1; the engine answers 400 for anything that is not an integer.
+    const version = positiveInteger(takeValue(options, "--version"), "--version");
     const scope = await scopeFor(deps, context);
     const plan = { title: `Generate a compliance report for ${slug}`, changes: [`Cover ${from} to ${to}.`] };
     if (!(await preflight(deps, scope, context, options, plan))) return;
@@ -1000,7 +976,7 @@ async function complianceReports(args: string[], context: CommandContext | undef
         periodFrom: from,
         periodTo: to,
         ...(takeValue(options, "--type") === undefined ? {} : { type: takeValue(options, "--type") }),
-        ...(snapshot === undefined ? {} : { snapshotVersion: Number(snapshot) }),
+        ...(version === undefined ? {} : { version: Number(version) }),
       },
     });
     return writeRawResponse(deps.io, res.raw);
@@ -1533,22 +1509,13 @@ enforcement is block, warn or log. The engine answers 400 for anything else.`,
       usage: "Usage: polyant-cli agent compliance system <slug>",
       action: complianceSystem,
     },
-    snapshots: {
-      summary: "list configuration snapshots, show one, or take one",
-      usage: `Usage: polyant-cli agent compliance snapshots <slug> [--version <n>]
-       polyant-cli agent compliance snapshots <slug> --take [--label <text>]
-
-A snapshot freezes the agent's configuration as an immutable numbered version.
-The list carries each version's number, label and dates; the configuration
-itself is read one version at a time with --version <n>. An engine up to
-1.3.5-ee also put every version's configuration in the list.`,
-      action: complianceSnapshots,
-      mutates: true,
-    },
     reports: {
       summary: "list compliance reports, show one, or generate one",
       usage: `Usage: polyant-cli agent compliance reports <slug> [--id <id>]
-       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--type <t>] [--snapshot <n>]`,
+       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--type <t>] [--version <n>]
+
+--version names the saved version of the agent's configuration the report
+describes (\`polyant-cli agent versions list <slug>\`); without it, the latest.`,
       action: complianceReports,
       mutates: true,
     },
