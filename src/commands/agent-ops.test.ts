@@ -669,40 +669,70 @@ describe("agent compliance system", () => {
 });
 
 describe("agent compliance reports", () => {
-  it.each(["0", "-1", "1.5", "two"])("refuses --version %j before sending", async (value) => {
-    const h = harness([]);
-
-    await expect(
-      leaf(h.command, ["compliance", "reports"])(
-        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--version", value],
-        context({ yes: true }),
-      ),
-    ).rejects.toThrow(/--version needs a positive integer/);
-    expect(h.calls).toHaveLength(0);
-  });
-
-  it("sends the saved version as a number under the engine's field name", async () => {
+  // The engine's report schema is strict: since reports cover a period it answers 400 for
+  // periodFrom, periodTo, version or snapshotVersion.
+  it("sends the period as from and to, with the type when given", async () => {
     const h = harness([response({ id: "r-1" }, 201)]);
 
     await leaf(h.command, ["compliance", "reports"])(
-      ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--version", "3"],
+      ["acme", "--from", "2026-11-01", "--to", "2026-11-30", "--type", "audit_trail"],
       context({ yes: true }),
     );
 
-    expect(h.calls[0].body).toEqual({ periodFrom: "2026-01-01", periodTo: "2026-02-01", version: 3 });
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]).toMatchObject({ method: "POST", path: "/api/instances/acme/compliance/reports" });
+    expect(h.calls[0].body).toEqual({ from: "2026-11-01", to: "2026-11-30", type: "audit_trail" });
+    expect(h.out.join("")).toBe(JSON.stringify({ id: "r-1" }));
   });
 
-  // The engine's report schema is strict: a leftover snapshotVersion would be a 400.
-  it("refuses the old --snapshot flag and points at --version, before sending", async () => {
+  it("leaves the type to the engine when not given", async () => {
+    const h = harness([response({ id: "r-1" }, 201)]);
+
+    await leaf(h.command, ["compliance", "reports"])(
+      ["acme", "--from", "2026-11-01T08:00:00Z", "--to", "2026-11-02T08:00:00Z"],
+      context({ yes: true }),
+    );
+
+    expect(h.calls[0].body).toEqual({ from: "2026-11-01T08:00:00Z", to: "2026-11-02T08:00:00Z" });
+  });
+
+  it("needs both ends of the period before sending", async () => {
+    const h = harness([]);
+
+    await expect(
+      leaf(h.command, ["compliance", "reports"])(["acme", "--from", "2026-11-01"], context({ yes: true })),
+    ).rejects.toThrow(/needs both --from and --to/);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it.each(["--version", "--snapshot"])("refuses the old %s flag and points at the period, before sending", async (flag) => {
     const h = harness([]);
 
     await expect(
       leaf(h.command, ["compliance", "reports"])(
-        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--snapshot", "3"],
+        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", flag, "3"],
         context({ yes: true }),
       ),
-    ).rejects.toThrow(/--snapshot is gone.*Use --version <n>/);
+    ).rejects.toThrow(new RegExp(`${flag} is gone: a report covers a period, --from to --to`));
     expect(h.calls).toHaveLength(0);
+  });
+
+  // Reports generated before periods are stored as they were: listing and showing pass them through.
+  it("lists the reports, old ones included, and shows one by id, as sent", async () => {
+    const reports = [
+      { id: "r-2", periodFrom: "2026-11-01T00:00:00.000Z", periodTo: "2026-12-01T00:00:00.000Z", contentSha256: "ab12" },
+      { id: "r-1", periodFrom: "2026-09-01T00:00:00.000Z", periodTo: "2026-09-30T00:00:00.000Z", contentSha256: null },
+    ];
+    const h = harness([response(reports), response(reports[1])]);
+
+    await leaf(h.command, ["compliance", "reports"])(["acme"], context());
+    await leaf(h.command, ["compliance", "reports"])(["acme", "--id", "r-1"], context());
+
+    expect(h.calls.map((c) => [c.method ?? "GET", c.path])).toEqual([
+      ["GET", "/api/instances/acme/compliance/reports"],
+      ["GET", "/api/instances/acme/compliance/reports/r-1"],
+    ]);
+    expect(h.out.join("")).toBe(JSON.stringify(reports) + JSON.stringify(reports[1]));
   });
 
   it("no longer serves compliance snapshots", () => {

@@ -949,35 +949,32 @@ async function complianceSystem(args: string[], context: CommandContext | undefi
 async function complianceReports(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
   const slug = requireSlug(args, "compliance reports");
   const options = args.slice(1);
-  // Before the engine numbered saved versions, a report named a compliance snapshot.
-  if (options.includes("--snapshot")) {
-    throw new ConfigError(
-      "--snapshot is gone: compliance snapshots became saved versions. Use --version <n>; `polyant-cli agent versions list <slug>` lists them.",
-    );
+  // A report used to describe one compliance snapshot, then one saved version; it now covers a
+  // period and names every version that served in it. The engine's strict schema refuses both.
+  for (const gone of ["--snapshot", "--version"]) {
+    if (options.includes(gone)) {
+      throw new ConfigError(
+        `${gone} is gone: a report covers a period, --from to --to, and names the versions the agent ran on in it.`,
+      );
+    }
   }
-  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--version", "--confirm"] }, "agent compliance reports option");
+  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--confirm"] }, "agent compliance reports option");
   const id = takeValue(options, "--id");
   const from = takeValue(options, "--from");
   const to = takeValue(options, "--to");
 
   if (from !== undefined || to !== undefined) {
     if (from === undefined || to === undefined) {
-      throw new ConfigError("Generating a report needs both --from <iso> and --to <iso>.");
+      throw new ConfigError("Generating a report needs both --from and --to (YYYY-MM-DD, or an ISO date-time).");
     }
-    // A version is numbered from 1; the engine answers 400 for anything that is not an integer.
-    const version = positiveInteger(takeValue(options, "--version"), "--version");
+    const type = takeValue(options, "--type");
     const scope = await scopeFor(deps, context);
     const plan = { title: `Generate a compliance report for ${slug}`, changes: [`Cover ${from} to ${to}.`] };
     if (!(await preflight(deps, scope, context, options, plan))) return;
     const res = await call(deps, scope, {
       method: "POST",
       path: agentPath(slug, "/compliance/reports"),
-      body: {
-        periodFrom: from,
-        periodTo: to,
-        ...(takeValue(options, "--type") === undefined ? {} : { type: takeValue(options, "--type") }),
-        ...(version === undefined ? {} : { version: Number(version) }),
-      },
+      body: { from, to, ...(type === undefined ? {} : { type }) },
     });
     return writeRawResponse(deps.io, res.raw);
   }
@@ -1512,10 +1509,12 @@ enforcement is block, warn or log. The engine answers 400 for anything else.`,
     reports: {
       summary: "list compliance reports, show one, or generate one",
       usage: `Usage: polyant-cli agent compliance reports <slug> [--id <id>]
-       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--type <t>] [--version <n>]
+       polyant-cli agent compliance reports <slug> --from <day> --to <day> [--type full|audit_trail]
 
---version names the saved version of the agent's configuration the report
-describes (\`polyant-cli agent versions list <slug>\`); without it, the latest.`,
+A report covers a period. A day (YYYY-MM-DD) is a whole day in UTC and both
+days are included: --from 2026-11-01 --to 2026-11-30 covers November. An ISO
+date-time is an exact instant, and --to is then excluded. The report names the
+versions the agent ran on in the period (\`polyant-cli agent versions list <slug>\`).`,
       action: complianceReports,
       mutates: true,
     },
