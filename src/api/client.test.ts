@@ -174,6 +174,26 @@ describe("request", () => {
     });
   });
 
+  it("should_carry_the_engine_refusal_code_of_the_body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(409, { statusCode: 409, code: "draft_changed", message: "The draft changed" })),
+    );
+
+    await expect(request(TARGET, { path: "/api/instances" })).rejects.toMatchObject({
+      code: ExitCode.Config,
+      status: 409,
+      engineCode: "draft_changed",
+      message: "The draft changed",
+    });
+  });
+
+  it("should_leave_the_engine_code_unset_when_the_body_has_none", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(403, { statusCode: 403, message: "Forbidden resource" })));
+
+    await expect(request(TARGET, { path: "/api/instances" })).rejects.toMatchObject({ engineCode: undefined });
+  });
+
   it("should_raise_the_remote_code_on_429_because_it_is_retryable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(429, { statusCode: 429, message: "Too Many Requests" })));
 

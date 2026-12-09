@@ -94,6 +94,13 @@ export function extractMessage(status: number, body: unknown): string {
   return `HTTP ${status}`;
 }
 
+/** The machine-readable reason an engine refusal carries in its body (`{ code, message }`), if any. */
+export function engineCodeOf(body: unknown): string | undefined {
+  if (body === null || typeof body !== "object") return undefined;
+  const code = (body as { code?: unknown }).code;
+  return typeof code === "string" && code.length > 0 ? code : undefined;
+}
+
 async function readBody(res: Response): Promise<{ raw: string; body: unknown }> {
   const raw = await res.text();
   if (raw.length === 0) return { raw, body: null };
@@ -213,6 +220,7 @@ export async function request(target: ResolvedTarget, opts: RequestOptions): Pro
       explainUnmatchedRoute(res.status, extractMessage(res.status, body)),
       statusToExitCode(res.status),
       res.status,
+      engineCodeOf(body),
     );
   }
   return { status: res.status, raw, body };
