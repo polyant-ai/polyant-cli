@@ -11,11 +11,13 @@ import { agentPath, preflight, reportWrite, requireSecond, requireSlug } from ".
 
 /**
  * Saved versions of an agent's configuration (Enterprise, the versioned
- * configuration program): list, read, compare, annotate, save and restore.
+ * configuration program): list, read, compare, annotate, save, restore,
+ * publish, and bring a version to production.
  *
- * Reads take any key that reads the agent. Saving, adding a note and restoring
- * are attributed to a person, so the engine refuses a management key there with
- * `403 agent_version_requires_person`; those need a personal token.
+ * Reads take any key that reads the agent. Saving, adding a note, restoring,
+ * publishing and bringing to production are attributed to a person, so the
+ * engine refuses a management key there with `403 agent_version_requires_person`;
+ * those need a personal token.
  */
 
 type Author = { kind: "user"; userId: string | null; name: string | null; email: string | null } | { kind: "system"; name: string };
@@ -244,6 +246,205 @@ async function restore(args: string[], context: CommandContext | undefined, deps
   reportWrite(deps, context, res, `Restored version ${number} of ${slug}.`);
 }
 
+interface PublishAuthor {
+  kind: string;
+  name?: string | null;
+  email?: string | null;
+  lastChangedAt?: string;
+}
+
+interface StatusCheck {
+  id: string;
+  severity: string;
+  bodyKey: string;
+  params?: Record<string, unknown>;
+}
+
+interface VersionRef {
+  id: string;
+  number: number;
+  label: string | null;
+}
+
+interface PublishPreview {
+  productionVersion: VersionRef | null;
+  draftHash: string;
+  changes: { section: string; changes: unknown[]; authors?: PublishAuthor[] }[];
+  /** The agent's status checks, which never block; null when the caller lacks analytics:read. */
+  warnings: StatusCheck[] | null;
+}
+
+interface PromotePreview {
+  version: VersionRef;
+  productionVersion: VersionRef | null;
+  productionVersionId: string | null;
+  warnings: RestoreWarning[];
+  changes: { section: string; changes: unknown[] }[];
+}
+
+function versionName(ref: { number: unknown; label?: string | null } | null | undefined): string {
+  if (ref === null || ref === undefined) return "none";
+  return `${text(ref.number)}${ref.label ? ` (${ref.label})` : ""}`;
+}
+
+function publishAuthorText(author: PublishAuthor): string {
+  const who = author.kind === "management_key" ? "a management key" : author.kind === "unattributed" ? "unknown" : (author.name ?? author.email ?? "(deleted user)");
+  return author.lastChangedAt === undefined ? who : `${who} at ${author.lastChangedAt}`;
+}
+
+/**
+ * What a refusal of publish or promote means for whoever ran the command, by the
+ * engine's code. The exit code stays the one the status gives (2 for every 4xx):
+ * the code itself is named in brackets so a script can tell them apart.
+ */
+const VERSION_REFUSALS: Record<string, string> = {
+  draft_changed: "the draft changed after the preview, so nothing was published. Run the command again to preview the current draft.",
+  nothing_to_publish: "the draft equals the production version, so there is nothing to publish.",
+  versioning_off: "Versioning is off for this agent: its live configuration is what it serves. Use `agent versions save` and `restore` instead.",
+  label_taken: "another version already holds that label. Choose another --label, or leave it out.",
+  production_changed: "production moved to another version after the preview, so nothing changed. Run the command again to preview what production serves now.",
+  already_in_production: "production already serves that version; nothing changed.",
+  promote_blocked: "serving that version would refuse every turn of the agent, so production was left alone. Fix the blocking warnings first.",
+};
+
+/** A publish or promote refusal reworded with what it means; anything else passes through. */
+function explainRefusal(error: unknown): never {
+  if (error instanceof RemoteError && error.engineCode !== undefined && VERSION_REFUSALS[error.engineCode] !== undefined) {
+    throw new RemoteError(
+      `[${error.engineCode}] ${error.message} — ${VERSION_REFUSALS[error.engineCode]}`,
+      error.code,
+      error.status,
+      error.engineCode,
+    );
+  }
+  throw error;
+}
+
+async function publish(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
+  const slug = requireSlug(args, "versions publish");
+  const options = args.slice(1);
+  assertKnown(options, { value: ["--label", "--note", "--confirm"] }, "agent versions publish option");
+  const label = takeValue(options, "--label");
+  const note = takeValue(options, "--note");
+
+  const scope = await scopeFor(deps, context);
+  // The preview writes nothing; the publish is checked against its draftHash.
+  const previewPath = agentPath(slug, "/versions/publish/preview");
+  const preview = (await call(deps, scope, { method: "POST", path: previewPath })).body as PublishPreview | null;
+  if (preview === null || typeof preview.draftHash !== "string") {
+    throw new ConfigError(`POST ${previewPath} did not return a draftHash.`);
+  }
+  const changes = Array.isArray(preview.changes) ? preview.changes : [];
+  for (const change of changes) {
+    const authors = Array.isArray(change.authors) ? change.authors : [];
+    deps.io.stderr(
+      `changed ${change.section}: ${authors.length === 0 ? "by unknown" : `by ${authors.map(publishAuthorText).join(", ")}`}\n`,
+    );
+  }
+  const checks = Array.isArray(preview.warnings) ? preview.warnings : [];
+  for (const check of checks) {
+    deps.io.stderr(`check [${check.severity}] ${check.id}: ${check.bodyKey}${check.params ? ` ${JSON.stringify(check.params)}` : ""}\n`);
+  }
+  if (preview.warnings === null) deps.io.stderr("note: the agent's checks need analytics:read; they were not read.\n");
+
+  if (changes.length === 0) {
+    throw new ConfigError(
+      `[nothing_to_publish] ${slug}'s draft equals production version ${versionName(preview.productionVersion)}: there is nothing to publish. Nothing was written.`,
+    );
+  }
+
+  const plan = {
+    title: `Publish ${slug}`,
+    changes: [
+      `Save the draft as a new version and serve it in production (now: version ${versionName(preview.productionVersion)}).`,
+      `Sections that change: ${changes.map((change) => change.section).join(", ")}.`,
+      ...(checks.length === 0 ? [] : [`${checks.length} check(s), printed above, apply; none blocks the publish.`]),
+      ...(label === undefined ? [] : [`Label it ${JSON.stringify(label)}.`]),
+      ...(note === undefined ? [] : [`Note: ${JSON.stringify(note)}.`]),
+      "Publishing does not activate an inactive agent.",
+    ],
+    destructive: { confirm: slug },
+  };
+  if (!(await preflight(deps, scope, context, options, plan))) return;
+
+  let res: ApiResponse;
+  try {
+    res = await call(deps, scope, {
+      method: "POST",
+      path: agentPath(slug, "/versions/publish"),
+      body: { expectedDraftHash: preview.draftHash, ...(label === undefined ? {} : { label }), ...(note === undefined ? {} : { note }) },
+    });
+  } catch (error) {
+    explainRefusal(error);
+  }
+  const body = res.body as { version?: { number?: unknown; label?: string | null }; previousProductionVersion?: VersionRef | null } | null;
+  reportWrite(
+    deps,
+    context,
+    res,
+    `Published version ${versionName(body?.version as VersionRef | undefined)} of ${slug}; production served version ${versionName(body?.previousProductionVersion)} before.`,
+  );
+}
+
+async function promote(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
+  const slug = requireSlug(args, "versions promote");
+  const number = versionNumber(requireSecond(args, "versions promote", "version number"), "the version number");
+  const options = args.slice(2);
+  assertKnown(options, { value: ["--reason", "--confirm"] }, "agent versions promote option");
+  const reason = takeValue(options, "--reason");
+
+  const scope = await scopeFor(deps, context);
+  // The preview writes nothing; the rollback is checked against its productionVersionId.
+  const previewPath = versionPath(slug, number, "/promote/preview");
+  const preview = (await call(deps, scope, { method: "POST", path: previewPath })).body as PromotePreview | null;
+  if (preview === null || !("productionVersionId" in preview)) {
+    throw new ConfigError(`POST ${previewPath} did not return a productionVersionId.`);
+  }
+  const warnings = Array.isArray(preview.warnings) ? preview.warnings : [];
+  for (const warning of warnings) deps.io.stderr(`${warningLine(warning)}\n`);
+
+  const blocking = warnings.filter((warning) => warning.blocking);
+  if (blocking.length > 0) {
+    throw new ConfigError(
+      `[promote_blocked] Version ${number} of ${slug} cannot be brought to production: ${blocking.length} blocking warning(s) above. Nothing changed.`,
+    );
+  }
+  if (preview.productionVersionId !== null && preview.productionVersionId === preview.version?.id) {
+    throw new ConfigError(`[already_in_production] Production already serves version ${number} of ${slug}. Nothing changed.`);
+  }
+
+  const sections = (Array.isArray(preview.changes) ? preview.changes : []).map((change) => change.section);
+  const plan = {
+    title: `Bring version ${number} of ${slug} to production`,
+    changes: [
+      `Serve version ${number} in production (now: version ${versionName(preview.productionVersion)}). Only production moves: the draft, credentials and history stay as they are.`,
+      sections.length === 0 ? "No section differs from production." : `Sections that change in production: ${sections.join(", ")}.`,
+      ...(warnings.length === 0 ? [] : [`${warnings.length} warning(s), printed above, apply.`]),
+      ...(reason === undefined ? [] : [`Reason: ${JSON.stringify(reason)}.`]),
+    ],
+    destructive: { confirm: slug },
+  };
+  if (!(await preflight(deps, scope, context, options, plan))) return;
+
+  let res: ApiResponse;
+  try {
+    res = await call(deps, scope, {
+      method: "POST",
+      path: versionPath(slug, number, "/promote"),
+      body: { expectedProductionVersionId: preview.productionVersionId, ...(reason === undefined ? {} : { reason }) },
+    });
+  } catch (error) {
+    explainRefusal(error);
+  }
+  const body = res.body as { previousProductionVersion?: VersionRef | null } | null;
+  reportWrite(
+    deps,
+    context,
+    res,
+    `Production of ${slug} now serves version ${number}; it served version ${versionName(body?.previousProductionVersion)} before.`,
+  );
+}
+
 export const agentVersionsFamily: Record<string, Node> = {
   list: {
     summary: "list an agent's saved configuration versions, newest first",
@@ -295,6 +496,39 @@ again to preview it. Sections the version cannot bring back (a missing
 credential, a locked section, one your role may not write) are skipped and
 named in the warnings. Needs a personal token.`,
     action: restore,
+    mutates: true,
+  },
+  publish: {
+    summary: "with Versioning on, put the agent's draft in production as a new version",
+    usage: `Usage: polyant-cli agent versions publish <slug> [--label <text>] [--note <text>] --yes --confirm <slug>
+
+Asks the engine for a preview first and prints on stderr each section that
+changes from production with who changed it, and the agent's checks, which never
+block a publish (they need analytics:read). A draft equal to production stops
+the command before anything is written. The publish then sends the preview's
+draftHash, so a draft changed in between is refused and left alone; run the
+command again to preview it. Publishing does not activate an inactive agent.
+Needs a personal token.
+
+Refusals name the engine's code in brackets, all with exit 2: [draft_changed],
+[nothing_to_publish], [versioning_off], [label_taken].`,
+    action: publish,
+    mutates: true,
+  },
+  promote: {
+    summary: "with Versioning on, bring a saved version back to production (the rollback)",
+    usage: `Usage: polyant-cli agent versions promote <slug> <n> [--reason <text>] --yes --confirm <slug>
+
+Asks the engine for a preview first and prints its warnings on stderr, the
+blocking ones marked BLOCKING: what serving the version now would not give back
+as saved. Any blocking warning refuses before anything changes. Only production
+moves: the draft, credentials, webhook URLs and run history stay as they are.
+The rollback sends the preview's production version, so production moved in
+between is refused; run the command again to preview it. Needs a personal token.
+
+Refusals name the engine's code in brackets, all with exit 2:
+[promote_blocked], [already_in_production], [production_changed], [versioning_off].`,
+    action: promote,
     mutates: true,
   },
 };

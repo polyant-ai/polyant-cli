@@ -41,6 +41,7 @@ import { agentSharedKnowledgeFamily } from "./knowledge-library.js";
 import { agentSupervisionFamily } from "./supervision.js";
 import { agentBudgetFamily } from "./budget.js";
 import { agentVersionsFamily } from "./agent-versions.js";
+import { agentVersioningFamily } from "./versioning.js";
 import { agentVoiceFamily } from "./voice.js";
 import { conversationReviewLeaves } from "./conversation-review.js";
 import { agentProvidersLeaf } from "./providers.js";
@@ -1535,7 +1536,8 @@ const AGENT_SUMMARIES: Record<string, string> = {
   "agent skills env": "manage a skill's environment on one agent",
   "agent tasks": "manage an agent's scheduled tasks",
   "agent tools": "manage an agent's tools",
-  "agent versions": "saved versions of an agent's configuration: list, compare, save, restore (Enterprise)",
+  "agent versions": "saved versions of an agent's configuration: list, compare, save, restore, publish, promote (Enterprise)",
+  "agent versioning": "whether an agent serves saved versions of its configuration (Enterprise)",
 };
 
 /**
@@ -1556,6 +1558,7 @@ export function createAgentCommand(overrides: Partial<AgentCommandDependencies> 
       "shared-knowledge": agentSharedKnowledgeFamily,
       budget: agentBudgetFamily,
       versions: agentVersionsFamily,
+      versioning: agentVersioningFamily,
       providers: agentProvidersLeaf,
       "provider-roles": agentProviderRolesFamily,
       connections: agentConnectionsFamily,

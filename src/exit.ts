@@ -41,6 +41,8 @@ export class RemoteError extends CliError {
     message: string,
     code: ExitCodeValue,
     readonly status?: number,
+    /** The `code` field of the engine's error body, when it sent one (`draft_changed`, `promote_blocked`, …). */
+    readonly engineCode?: string,
   ) {
     super(message, code);
   }

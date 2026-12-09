@@ -29,6 +29,7 @@ import { ORG_FAMILY_EXTRAS, apiKeyFamily } from "./org-ops.js";
 import { PROVIDER_FAMILY_EXTRAS } from "./providers.js";
 import { PROVIDER_ROLE_FAMILY_EXTRAS } from "./provider-roles.js";
 import { skillFamily } from "./skills.js";
+import { VERSIONING_FAMILY_EXTRAS } from "./versioning.js";
 import { credentialKind, refusePersonalToken } from "../runtime/credential.js";
 
 // --- organisations ---------------------------------------------------------
@@ -527,6 +528,7 @@ const FAMILY_SUMMARIES: Record<string, string> = {
   "org ambient-aws": "whether an organisation may use the deployment's AWS identity (Platform Admin)",
   "org knowledge": "the organisation's shared knowledge library",
   "org tasks": "scheduled tasks across every workspace and agent",
+  "org versioning": "whether the organisation's agents serve saved versions of their configuration (Enterprise)",
   workspace: "manage the organisation's workspaces and who is bound to them",
   "workspace member": "bind a member to one workspace",
   "workspace skills": "which of the organisation's skills one workspace may use",
@@ -534,6 +536,7 @@ const FAMILY_SUMMARIES: Record<string, string> = {
   "workspace providers": "which providers and models one workspace may run",
   "workspace connections": "which named credentials one workspace may use",
   "workspace knowledge": "one workspace's own knowledge library",
+  "workspace versioning": "whether one workspace's agents serve saved versions of their configuration (Enterprise)",
   member: "inspect the organisation's members and set their roles",
   "member invitations": "how somebody gets into the organisation",
   role: "manage the organisation's custom roles",
@@ -566,6 +569,7 @@ export function createAdminCommands(overrides: Partial<ServiceDependencies> = {}
         ...(PROVIDER_FAMILY_EXTRAS[name] ?? {}),
         ...(PROVIDER_ROLE_FAMILY_EXTRAS[name] ?? {}),
         ...(KNOWLEDGE_FAMILY_EXTRAS[name] ?? {}),
+        ...(VERSIONING_FAMILY_EXTRAS[name] ?? {}),
         ...(EXTRA_SUBTREES[name] ?? {}),
       },
       deps,
