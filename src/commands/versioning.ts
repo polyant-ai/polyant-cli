@@ -13,14 +13,14 @@ import { agentPath, preflight as agentPreflight, requireSlug } from "../runtime/
 
 /**
  * The Versioning setting (Enterprise, the versioned configuration program): with
- * it on an agent serves the version its production pointer names, and its edits
- * are a draft until `agent versions publish`. Held at the organisation, a
+ * it on an agent serves its published version, and its edits are a draft until
+ * `agent versions publish`. Held at the organisation, a
  * workspace and one agent, inherited downwards; the organisation and a workspace
  * may lock their value.
  *
  * Every change previews first: the engine lists the agents it would turn off,
  * with the unpublished changes each draft would put live, and the agents it
- * would turn on, with how each gets its production version. A change that puts
+ * would turn on, with how each gets its published version. A change that puts
  * an unpublished draft live is destructive and needs `--confirm <name>`.
  */
 
@@ -35,7 +35,7 @@ interface VersioningPreview {
   changed: boolean;
   turningOff: TurningOff[];
   agentsWithUnpublishedChanges: number;
-  turningOn: { agentSlug: string; outcome: string; versionNumber: number | null }[];
+  turningOn: { agentSlug: string; outcome: string; versionNumber: number | null; versionLabel?: string | null }[];
   unserializable: { agentSlug: string; error: string }[];
 }
 
@@ -63,6 +63,13 @@ function lockableText(row: Lockable | null | undefined): string {
 }
 
 /** `--on` or `--off`, exactly one. */
+/** How an agent turned on gets its published version, by the engine's outcome code. */
+const TURNING_ON_OUTCOMES: Record<string, string> = {
+  keeps_production: "keeps its published version",
+  reuses_version: "publishes its latest saved version, equal to its configuration",
+  saves_version: "saves its configuration as a new version and publishes it",
+};
+
 function enabledFrom(options: readonly string[], action: string): boolean {
   const on = options.includes("--on");
   const off = options.includes("--off");
@@ -76,11 +83,18 @@ function previewLines(deps: ServiceDependencies, preview: VersioningPreview): st
   const turningOn = Array.isArray(preview.turningOn) ? preview.turningOn : [];
   for (const agent of turningOff) {
     const sections = (agent.changes ?? []).map((change) => change.section);
-    const detail = agent.error !== null ? `cannot compare: ${agent.error}` : sections.length === 0 ? "draft equals production" : `draft goes live: ${sections.join(", ")}`;
+    const detail =
+      agent.error !== null
+        ? `cannot compare: ${agent.error}`
+        : sections.length === 0
+          ? "draft equals the published version"
+          : `draft goes live: ${sections.join(", ")}`;
     deps.io.stderr(`turning off ${agent.agentSlug}: ${detail}\n`);
   }
   for (const agent of turningOn) {
-    deps.io.stderr(`turning on ${agent.agentSlug}: ${agent.outcome}${agent.versionNumber === null ? "" : ` (version ${agent.versionNumber})`}\n`);
+    const outcome = TURNING_ON_OUTCOMES[agent.outcome] ?? agent.outcome;
+    const version = agent.versionLabel ? ` (${JSON.stringify(agent.versionLabel)})` : "";
+    deps.io.stderr(`turning on ${agent.agentSlug}: ${outcome}${version}\n`);
   }
   if (preview.changed === false) return ["No agent changes mode."];
   return [
@@ -140,6 +154,14 @@ interface AgentVersioning {
   productionVersionId: string | null;
 }
 
+/** The label of the published version, read from the version list; its id when the list does not name it. */
+async function publishedLabel(deps: ServiceDependencies, scope: ResolvedScope, slug: string, id: string): Promise<string> {
+  const res = await call(deps, scope, { path: agentPath(slug, "/versions") });
+  const versions = (res.body as { versions?: unknown } | null)?.versions;
+  const found = Array.isArray(versions) ? (versions as { id?: unknown; label?: unknown }[]).find((v) => v.id === id) : undefined;
+  return typeof found?.label === "string" && found.label.length > 0 ? JSON.stringify(found.label) : text(id);
+}
+
 async function agentGet(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
   const slug = requireSlug(args, "versioning get");
   assertKnown(args.slice(1), {}, "agent versioning get option");
@@ -147,6 +169,7 @@ async function agentGet(args: string[], context: CommandContext | undefined, dep
   const res = await call(deps, scope, { path: agentPath(slug, "/versioning") });
   if (wantsJson(context)) return writeRawResponse(deps.io, res.raw);
   const body = (res.body ?? {}) as AgentVersioning;
+  const published = body.productionVersionId === null ? "(none)" : await publishedLabel(deps, scope, slug, body.productionVersionId);
   writePrettyResource(deps.io, [
     { label: "in force", value: body.effective?.enabled ? "on" : "off" },
     { label: "from", value: text(body.effective?.source ?? "default (off)") },
@@ -155,7 +178,7 @@ async function agentGet(args: string[], context: CommandContext | undefined, dep
       label: "agent's own",
       value: body.own === null ? "(not set)" : `${body.own.enabled ? "on" : "off"}${body.ownInactive ? " (overridden by a lock above)" : ""}`,
     },
-    { label: "production version", value: body.productionVersionId === null ? "(none)" : text(body.productionVersionId) },
+    { label: "published version", value: published },
   ]);
 }
 
@@ -298,13 +321,13 @@ async function workspaceUnset(args: string[], context: CommandContext | undefine
 }
 
 const CHANGE_NOTE = `Previews first and prints on stderr each agent the change turns off (whose
-draft then goes live) or on (which then serves a saved version). A change that
+draft then goes live) or on (which then serves its published version). A change that
 puts unpublished changes live needs --yes --confirm <name>. Refusals name the
 engine's code in brackets, exit 2: [setting_locked], [versioning_unsaved_agents].`;
 
 export const agentVersioningFamily: Record<string, Node> = {
   get: {
-    summary: "whether the agent serves saved versions, where that comes from, and its production version",
+    summary: "whether the agent serves saved versions, where that comes from, and its published version",
     usage: "Usage: polyant-cli agent versioning get <slug>",
     action: agentGet,
   },

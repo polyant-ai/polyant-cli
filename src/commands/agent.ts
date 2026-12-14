@@ -1536,7 +1536,7 @@ const AGENT_SUMMARIES: Record<string, string> = {
   "agent skills env": "manage a skill's environment on one agent",
   "agent tasks": "manage an agent's scheduled tasks",
   "agent tools": "manage an agent's tools",
-  "agent versions": "saved versions of an agent's configuration: list, compare, save, restore, publish, promote (Enterprise)",
+  "agent versions": "saved versions of an agent's configuration: list, compare, save, restore, publish (Enterprise)",
   "agent versioning": "whether an agent serves saved versions of its configuration (Enterprise)",
 };
 
