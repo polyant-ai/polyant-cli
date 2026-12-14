@@ -85,7 +85,7 @@ const TURNING_ON = {
   changed: true,
   turningOff: [],
   agentsWithUnpublishedChanges: 0,
-  turningOn: [{ agentSlug: "acme", outcome: "saved", versionNumber: 5 }],
+  turningOn: [{ agentSlug: "acme", agentName: "Acme", outcome: "reuses_version", versionNumber: 5, versionLabel: "spring" }],
   unserializable: [],
 };
 
@@ -97,16 +97,28 @@ describe("agent versioning get", () => {
     productionVersionId: "11111111-1111-4111-8111-111111111111",
   };
 
-  it("reads the agent's value, what is in force and its production version", async () => {
-    const h = agentLeaf([response(BODY)], "get");
+  const VERSIONS = { versions: [{ id: "11111111-1111-4111-8111-111111111111", number: 3, label: "spring" }] };
+
+  it("reads the agent's value, what is in force and its published version by label", async () => {
+    const h = agentLeaf([response(BODY), response(VERSIONS)], "get");
 
     await h.run(["acme"], context());
 
     expect(h.calls[0]).toMatchObject({ path: "/api/instances/acme/versioning" });
+    expect(h.calls[1]).toMatchObject({ path: "/api/instances/acme/versions" });
     const out = h.out.join("");
     expect(out).toMatch(/in force:\s+on/);
     expect(out).toMatch(/from:\s+agent/);
-    expect(out).toMatch(/production version:\s+11111111-1111-4111-8111-111111111111/);
+    expect(out).toMatch(/published version:\s+"spring"/);
+  });
+
+  it("reads no version list when nothing is published", async () => {
+    const h = agentLeaf([response({ ...BODY, productionVersionId: null })], "get");
+
+    await h.run(["acme"], context());
+
+    expect(h.calls).toHaveLength(1);
+    expect(h.out.join("")).toMatch(/published version:\s+\(none\)/);
   });
 
   it("passes the body through with --json", async () => {
@@ -126,7 +138,7 @@ describe("agent versioning set", () => {
 
     expect(h.calls[0]).toMatchObject({ method: "POST", path: "/api/instances/acme/versioning/preview", body: { enabled: true } });
     expect(h.calls[1]).toMatchObject({ method: "PUT", path: "/api/instances/acme/versioning", body: { enabled: true } });
-    expect(h.err.join("")).toContain("turning on acme: saved (version 5)");
+    expect(h.err.join("")).toContain('turning on acme: publishes its latest saved version, equal to its configuration ("spring")');
     expect(h.out.join("")).toBe("Versioning is on for acme.\n");
   });
 
