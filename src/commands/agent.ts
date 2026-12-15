@@ -356,6 +356,14 @@ async function update(args: string[], context: CommandContext | undefined, deps:
     // engine does not rebind it: the agent stops until the role is bound again.
     changes.push(`The chat role must be bound to a connection for ${String(body.provider)}: see \`agent provider-roles show ${slug}\`.`);
   }
+  if (body.status !== undefined && String(body.status) !== String(current.status)) {
+    // Engine 1.4.0: the status switches the agent's traffic, not only a label.
+    changes.push(
+      String(body.status) === "active"
+        ? "Its enabled channels start and their provider webhooks are registered again."
+        : "Its channels stop and their provider webhooks are removed; web chat, agent chat, the OpenAI-compatible endpoint, A2A and the email, HubSpot and HTTP channels answer 404 until it is active again.",
+    );
+  }
   if (!(await preflight(deps, scope, context, options, { title: `Update agent ${slug}`, changes }))) return;
 
   const res = await call(deps, scope, { method: "PATCH", path: `/api/instances/${encodeURIComponent(slug)}`, body });
@@ -385,6 +393,7 @@ async function remove(args: string[], context: CommandContext | undefined, deps:
     changes: [
       `Delete agent ${slug} and its conversations, messages, memories, knowledge base and scheduled tasks.`,
       "Prompts, tools, channels, secrets and webhooks are removed with it.",
+      `From engine 1.4.0 the slug ${slug} stays reserved for 24 hours: creating or importing an agent under it answers 409 until then.`,
     ],
     destructive: { confirm: slug },
   };
@@ -616,7 +625,9 @@ async function channelsSet(args: string[], context: CommandContext | undefined, 
     ...(previous.filter((key) => !supplied.includes(key)).length === 0
       ? []
       : [`Keep unlisted stored keys: ${previous.filter((key) => !supplied.includes(key)).join(", ")}.`]),
-    `${enabled ? "Start" : "Stop"} the ${type} adapter.`,
+    enabled
+      ? `Start the ${type} adapter (from engine 1.4.0, only while the agent is active; an inactive agent keeps it saved and stopped).`
+      : `Stop the ${type} adapter.`,
   ];
   if (!(await preflight(deps, scope, context, options, { title: `Set channel ${type} on ${slug}`, changes }))) return;
 

@@ -198,7 +198,7 @@ async function tokenRevoke(args: string[], context: CommandContext | undefined, 
   const scope = await scopeFor(deps, context);
   const plan = {
     title: `Revoke every dev token for ${slug}`,
-    changes: ["Delete every stored dev token for this agent.", "Close the live dev session, if one is connected."],
+    changes: ["Revoke every dev token for this agent.", "Close the live dev session, if one is connected."],
     destructive: { confirm: slug },
   };
   if (!(await preflight(deps, scope, context, options, plan))) return;
@@ -213,18 +213,20 @@ export interface DevSessionStatus {
   session: {
     sessionId?: string;
     connectedAt?: string;
-    issuedByUserId?: string | null;
+    /** Who issued the token the session connected with: their email, when the engine still knows it. */
+    issuedBy?: { label?: string | null } | null;
     tools?: string[];
-    overrides?: string[];
+    /** The tools the client declared as overriding a built-in. */
+    declaredOverrides?: string[];
   } | null;
   nodeWarning?: boolean;
 }
 
 /**
- * The one-node caveat is reported on EVERY read, not only when something looks
- * wrong: the session lives in memory on a single engine replica, so with more
- * than one the turns served by the others equip none of these tools — and that
- * is invisible from the response.
+ * The one-node caveat, for an engine that still reports it. Before 1.4.0 a dev
+ * session lived in memory on one engine replica, and the turns served by the
+ * others equipped none of its tools; from 1.4.0 the session serves every
+ * process and the engine always sends `nodeWarning: false`.
  */
 export function warnAboutNode(deps: DevCommandDependencies, body: DevSessionStatus | null): void {
   if (body?.nodeWarning !== true) return;
@@ -252,9 +254,9 @@ async function tokenStatus(args: string[], context: CommandContext | undefined, 
       `${renderLabelledResource([
         { label: "session", value: text(session.sessionId) },
         { label: "connected", value: text(session.connectedAt) },
-        { label: "issued by", value: text(session.issuedByUserId) },
+        { label: "issued by", value: text(session.issuedBy?.label) },
         { label: "tools", value: (session.tools ?? []).join(", ") || "-" },
-        { label: "overrides", value: (session.overrides ?? []).join(", ") || "-" },
+        { label: "overrides", value: (session.declaredOverrides ?? []).join(", ") || "-" },
       ])}\n`,
     );
   }
