@@ -428,10 +428,8 @@ audit trail lines up with \`monitor traces\` and \`agent messages\` for the same
 Every row also carries the assistant message it served; that is in --json, not
 in the table.
 
-Mind that the engine drops the parameter today: GET /api/audit-logs declares
-instanceId, toolName, action, search, from and to, and nothing else, so
---conversation is sent and ignored and the answer is the whole log. The
-CONVERSATION column is the filter that actually holds until the route takes it.
+An engine older than 1.1.0-ee and 1.2.0 drops the parameter and answers with the
+whole log; the CONVERSATION column then shows which rows belong to it.
 
 --follow has no deadline: bound it with --max <n>. From engine 1.3.6 the engine
 ends a live stream after 15 minutes, or at once for a client that falls behind;

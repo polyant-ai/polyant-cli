@@ -96,9 +96,9 @@ describe("dev token status", () => {
     session: {
       sessionId: "ds_1",
       connectedAt: "2026-09-03T09:00:00.000Z",
-      issuedByUserId: "user-1",
+      issuedBy: { label: "dev@example.com" },
       tools: ["local_echo", "webSearch"],
-      overrides: ["webSearch"],
+      declaredOverrides: ["webSearch"],
     },
     nodeWarning: true,
   };
@@ -112,6 +112,14 @@ describe("dev token status", () => {
     const table = h.out.join("");
     expect(table).toContain("local_echo, webSearch");
     expect(table).toMatch(/overrides:\s+webSearch/);
+    expect(table).toMatch(/issued by:\s+dev@example.com/);
+  });
+
+  // Engine 1.4.0 serves a dev session on every process and always sends false.
+  it("says nothing about one node when the engine reports nodeWarning false", async () => {
+    const h = devHarness([response({ ...LIVE, nodeWarning: false })]);
+    await leaf(h.command, ["token", "status"])(["acme"], devContext());
+    expect(h.err.join("")).not.toContain("ONE engine node");
   });
 
   // The caveat is a property of the deployment, not of this response: it is

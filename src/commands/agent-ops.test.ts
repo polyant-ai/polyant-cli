@@ -350,11 +350,75 @@ describe("agent retention", () => {
   });
 
   it("names the field a retention payload is missing", async () => {
-    const h = harness([], { readPayload: async () => JSON.stringify({ enabled: true, schedule: {}, retentionDays: 30 }) });
+    const h = harness([], { readPayload: async () => JSON.stringify({ enabled: true, retentionDays: 30 }) });
 
     await expect(leaf(h.command, ["retention", "set"])(["acme", "--file", "-"], context({ yes: true }))).rejects.toThrow(
-      /needs a preserveGovernance/,
+      /needs a schedule/,
     );
+  });
+
+  // Engine 1.4.0: category windows replace preserveGovernance, which is optional.
+  it("sends a policy with categoryWindows and no preserveGovernance, and recaps each window", async () => {
+    const policy = {
+      enabled: true,
+      schedule: { type: "cron", expression: "0 3 * * *" },
+      retentionDays: 90,
+      categoryWindows: { debug: 7, governance: "forever" },
+    };
+    const h = harness([response({ policy })], { readPayload: async () => JSON.stringify(policy) });
+
+    await leaf(h.command, ["retention", "set"])(["acme", "--file", "-"], context({ yes: true }));
+
+    expect(h.calls[0]).toMatchObject({ method: "PUT", path: "/api/instances/acme/retention", body: policy });
+    const recap = h.err.join("");
+    expect(recap).toContain("Keep debug for 7 days.");
+    expect(recap).toContain("Keep governance forever.");
+    expect(recap).toContain("toolActivity, automations, memories, telemetry follow the conversations' window.");
+  });
+
+  it("says a payload without categoryWindows keeps the stored windows", async () => {
+    const policy = { enabled: true, schedule: { type: "cron", expression: "0 3 * * *" }, retentionDays: 30, preserveGovernance: true };
+    const h = harness([response({ policy })], { readPayload: async () => JSON.stringify(policy) });
+
+    await leaf(h.command, ["retention", "set"])(["acme", "--file", "-"], context({ yes: true }));
+
+    const recap = h.err.join("");
+    expect(recap).toContain("Governance records are kept forever (legacy preserveGovernance).");
+    expect(recap).toContain("keeps the category windows already stored");
+  });
+
+  it("shows each category's window and the deployment's longest window", async () => {
+    const h = harness([
+      response({
+        policy: {
+          enabled: true,
+          retentionDays: 90,
+          preserveGovernance: true,
+          categoryWindows: { memories: 30, governance: "forever" },
+          schedule: { type: "cron", expression: "0 3 * * *" },
+        },
+        maxWindowDays: 3650,
+      }),
+    ]);
+
+    await leaf(h.command, ["retention", "show"])(["acme"], context());
+
+    const out = h.out.join("");
+    expect(out).toMatch(/memories:\s+30 days/);
+    expect(out).toMatch(/governance:\s+forever/);
+    expect(out).toMatch(/debug:\s+follows conversations/);
+    expect(out).toMatch(/maxWindowDays:\s+3650/);
+    expect(out).not.toContain("preserveGovernance");
+  });
+
+  it("keeps preserveGovernance for an engine that predates category windows", async () => {
+    const h = harness([
+      response({ policy: { enabled: true, retentionDays: 90, preserveGovernance: false, schedule: { type: "cron", expression: "0 3 * * *" } } }),
+    ]);
+
+    await leaf(h.command, ["retention", "show"])(["acme"], context());
+
+    expect(h.out.join("")).toMatch(/preserveGovernance:\s+false/);
   });
 
   // --count-only is the ENGINE's dry run; --dry-run is the CLI's.
@@ -499,6 +563,18 @@ describe("agent import", () => {
     await expect(failure).rejects.toMatchObject({ code: ExitCode.Config, status: 409 });
   });
 
+  // Engine 1.4.0 quarantines a deleted agent's slug for 24 hours: the slug is
+  // free of agents, so "slugs are unique" would send the operator looking for one.
+  it("explains a quarantined slug without claiming another agent holds it", async () => {
+    const message = 'Slug "acme" was used by a deleted agent and can be reused after 2026-12-16T15:00:00.000Z.';
+    const h = harness([new RemoteError(message, ExitCode.Config, 409)], { readPayload: async () => JSON.stringify(BUNDLE) });
+
+    const failure = leaf(h.command, ["import"])(["--file", "-"], context({ yes: true }));
+
+    await expect(failure).rejects.toThrow(/can be reused after .*--slug <new-slug>.*or wait/);
+    await expect(failure).rejects.not.toThrow(/unique across the deployment/);
+  });
+
   it("refuses a malformed --slug before sending", async () => {
     const h = harness([], { readPayload: async () => JSON.stringify(BUNDLE) });
 
@@ -542,6 +618,23 @@ describe("agent models", () => {
     const one = harness([response(body)]);
     await leaf(one.command, ["models"])(["--provider", "openai"], context());
     expect(one.out.join("")).not.toContain("claude-sonnet-4");
+  });
+
+  // Engine 1.4.0 lists an organization's own endpoints only when the request
+  // names the organization; each one is `custom-<uuid>` with the connection's name.
+  it("names the organization and labels an organization's own endpoint", async () => {
+    const h = harness([
+      response({
+        providers: {
+          "custom-0b0e": { label: "Local vLLM", models: [{ id: "qwen3", tier: null, costInput: 0, costOutput: 0 }] },
+        },
+      }),
+    ]);
+
+    await leaf(h.command, ["models"])([], context());
+
+    expect(h.calls[0]).toMatchObject({ path: "/api/instances/models", orgSlug: "acme" });
+    expect(h.out.join("")).toContain("custom-0b0e (Local vLLM)");
   });
 
   // VISION is what decides whether a channel may hand a model an image. It comes

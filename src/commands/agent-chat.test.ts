@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RequestOptions, StreamEvent, StreamResponse } from "../api/client.js";
 import type { CommandContext } from "../command.js";
 import type { WorkspaceConfig } from "../config.js";
-import { ExitCode } from "../exit.js";
+import { ExitCode, RemoteError } from "../exit.js";
 import type { GlobalOptions } from "../runtime/global-options.js";
 import type { ServiceDependencies } from "../runtime/service.js";
 import { chat, PLAYGROUND_PATH } from "./agent-chat.js";
@@ -231,6 +231,37 @@ describe("agent chat", () => {
 
       await expect(chat(["acme", "--message", "hi", "--expect", "Hello"], context(), h.deps)).resolves.toBeUndefined();
     });
+
+    // Engine 1.4.0 reports the reply as stored on `done`. The deltas carry every
+    // step's text, the stored reply may keep only the last step's, and the
+    // assertion is about what the turn left behind.
+    it("asserts on the stored reply when done carries one", async () => {
+      const h = harness([
+        ["text-delta", { text: "Let me check. " }],
+        ["text-delta", { text: "It is sunny." }],
+        ["done", { text: "It is sunny." }],
+      ]);
+
+      await expect(chat(["acme", "--message", "hi", "--expect", "It is sunny"], context(), h.deps)).resolves.toBeUndefined();
+      const failure = chat(["acme", "--message", "hi", "--expect", "Let me check"], context(), harness([
+        ["text-delta", { text: "Let me check. " }],
+        ["text-delta", { text: "It is sunny." }],
+        ["done", { text: "It is sunny." }],
+      ]).deps);
+      await expect(failure).rejects.toMatchObject({ code: ExitCode.Difference });
+    });
+  });
+
+  it("names the active agent and the Web channel when the engine answers 404 Unknown model", async () => {
+    const h = harness(TURN, {
+      requestStream: async () => {
+        throw new RemoteError("Unknown model", ExitCode.Config, 404);
+      },
+    });
+
+    const failure = chat(["acme", "--message", "hi"], context(), h.deps);
+    await expect(failure).rejects.toMatchObject({ code: ExitCode.Config, status: 404 });
+    await expect(failure).rejects.toThrow(/is active and has its Web channel on/);
   });
 
   it("keeps an unparsable frame visible instead of dropping it", async () => {

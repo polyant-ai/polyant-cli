@@ -111,16 +111,18 @@ its job. Use `monitor status` when you need a gate that fails.
 | answer phone calls | `agent channels voice status <slug>`, `agent channels voice settings show\|set <slug>` (Enterprise) |
 | which models an agent may run | `agent providers <slug>`, `agent models` |
 | which credential an agent runs on | `agent provider-roles show <slug>`, `agent provider-roles bind <slug> <role> <connectionId>` (Enterprise) |
-| try an agent | `agent chat <slug> --message "…" [--expect "…"]` |
+| try an agent | `agent chat <slug> --message "…" [--expect "…"]` — needs the agent's Web channel on and, from engine 1.4.0, the agent active |
 | what an agent knows | `agent knowledge list <slug>`, `agent skills show <slug>`, `agent memory list <slug>` |
 | tools from elsewhere | `agent mcp show <slug>`, `agent mcp test <slug> --file -` |
 | is it exposed to other agents | `agent a2a show <slug>` |
 | who asked to be left alone | `agent optouts list <slug>` |
 | what governs an agent | `agent governance show <slug>`, `governance policy list` |
+| how long an agent's data is kept | `agent retention show <slug>` (a window per kind of data from engine 1.4.0), `agent retention set <slug> --file -` |
 | move an agent between instances | `agent export <slug>` → `agent import --file - [--slug <new>]` (a slug in use answers `409`) |
 | who may do what | `role list`, `workspace bindings`, `apikey list` |
 | what a workspace may use | `workspace skills list <ws>`, `workspace plugins list <ws>`, every workspace at once with `org workspace-assignments` |
 | run your local tools against a remote agent | `dev token issue <slug>` → `dev init` → `dev connect <slug> --watch` |
+| install your own plugin builds in an Organization | `marketplace serve [<plugin-dir>...]`, exposed over HTTPS and added as an unsigned marketplace (Enterprise 1.4.0-ee) |
 | anything not covered | `api <METHOD> <path>` |
 
 `org tasks list` is all-or-nothing at the CLI output boundary, but its sequential
@@ -129,8 +131,8 @@ API reads are eventually consistent rather than a server-side snapshot.
 `--follow` has no deadline: bound it with `--max <n>` or you will wait forever.
 The engine ends a live stream after 15 minutes; the follow reconnects on its own
 and notes it on stderr.
-`dev connect` never returns at all — it holds a session open until interrupted,
-and exits `0` when you interrupt it.
+`dev connect` and `marketplace serve` never return at all — they hold a session
+or a server open until interrupted, and exit `0` when you interrupt them.
 
 `agent chat --expect <text>` exits `1` when the reply does not contain that text,
 which makes a scenario check a one-liner.

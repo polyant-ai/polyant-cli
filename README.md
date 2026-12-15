@@ -122,6 +122,7 @@ instance's. There is no negotiation: a route the engine has not shipped answers
 | 0.7.x | 1.2.0-ee with the telephone voice channel, verified against the engine's develop as of 2026-10-07 | adds `agent channels voice status` and `agent channels voice settings show\|set`; an engine built without the voice package reports `available: no`, and 1.2.0 OSS answers `404` |
 | 0.8.x | 1.2.0-ee with credential roles, written against a pre-release 1.2.0-ee engine (2026-10-08) | adds `agent provider-roles`, `agent connections`, `org provider-roles` and `org ambient-aws`; **removes** `agent update --provider-connection`, which the engine now refuses with a `400`. `agent channels voice status` reports roles where it reported keys, `org providers show` adds the ambient AWS grant and the provider catalogue, and `agent import` repeats the engine's warnings on stderr. Against an older engine the new commands answer `404`, and `voice status` refuses the old shape. From 0.8.1 the CLI follows the consistent provider-roles API of 1.2.0-ee: `agent connections list` reads `GET /api/instances/:slug/provider-connections` and shows `USABLE`, so it answers `404` against an engine that predates it |
 | 0.10.x | 1.3.6 and 1.3.6-ee, verified against the engine's develop as of 2026-11-11 (Enterprise, which serves both route sets) | adds `agent conversations recordings`, `agent conversations export-call`, `agent conversations debug` and `org workspace-assignments`; `agent import` gains `--slug` and `--name`, because the engine now answers `409` for a slug already in use where it used to import as `<slug>-imported`. `agent update --set` types each value after the field it sets (the engine now refuses `name` sent as a number), `monitor events --follow` and `agent conversations show --follow` reconnect when the engine ends the stream after 15 minutes, `agent knowledge list` reads every page and reports the total and the failed count, `agent skills env set` refuses a key the skill does not declare and says when a key is stored encrypted, `governance policy list` shows the row ID the assignment and policy writes take, and `agent chat --temperature` and `agent compliance reports --snapshot` are checked locally. `agent conversations recordings`, `export-call` and `org workspace-assignments` need Enterprise; `conversations debug` works against both |
+| 0.11.x | 1.4.0 and 1.4.0-ee, verified against the engine's develop as of 2026-12-15 (38fbb7358, with the 1.4.0-ee release preparation on top; Enterprise, which serves both route sets) | adds `marketplace serve`, which builds local plugin projects and serves them as an unsigned marketplace for an Organization to add (Enterprise 1.4.0-ee; it sends nothing to an engine itself). `agent retention show` lists the window of each kind of data and `maxWindowDays`, and `agent retention set` takes `categoryWindows` and no longer needs `preserveGovernance`, which 1.4.0 made optional. `agent models` names the organization, so 1.4.0 also lists the organization's own model endpoints. `agent chat --expect` checks the reply as stored when the engine reports it, and a `404` "Unknown model" names the two switches it needs: the Web channel on and, new in 1.4.0, the agent active. `agent update --status` says that 1.4.0 stops or starts the agent's channels, `agent delete` and `agent import` explain the 24-hour slug quarantine, `agent tasks run` reports a started run, and `dev token status` reads the issuer and the declared overrides under the names the engine sends. `dev init` scaffolds SDK 1.13.0. Every command 0.10.x sends still has its route in 1.4.0; the new Organization marketplace, connected app, custom endpoint model and in-app report routes have no command here yet |
 | 0.9.x | 1.2.x and 1.3.0, and 1.2.x-ee and 1.3.0-ee, verified against the v1.3.0 and v1.3.0-ee tags on 2026-10-14 (OSS and Enterprise); 1.3.4, 1.3.4-ee, 1.3.5 and 1.3.5-ee by comparing the route list | the first public release, under Apache-2.0, installed from this repository: the release tarball for a global install, the tag for a project. No command added or removed: 0.9.0 carries 0.8.1's command set. 0.9.1 adds none either: run without `--org` against an engine that has no `GET /api/service-context`, as an OSS engine, an organization command says `--org` is needed instead of reporting an unmatched route. Engine 1.3.4-ee adds management routes to the 1.2.0-ee list and removes or changes none, so every command 0.9.x sends still has its route; the new routes have no command here yet. Engine 1.3.5-ee adds one route, `GET /api/platform/analytics/trend` for Platform Admins, and removes or changes none. Against an OSS engine only the commands listed under [OSS and Enterprise](#oss-and-enterprise) work; the rest answer `404` |
 
 Against an engine older than 1.1.0 the commands added in 0.2.0 answer `404`, and
@@ -289,8 +290,9 @@ management keys also through `apikey create`.
 - `member list`, `show`, `remove` and `set-role`, with an explicit `--org`;
 - `apikey list`. Creating and revoking a key needs a signed-in panel session on
   OSS, so `apikey create` and `apikey delete` answer `403` with a key;
-- `api`, every `config` command, and `dev init`, which run locally or forward as
-  given.
+- `api`, every `config` command, `dev init` and `marketplace serve`, which run
+  locally or forward as given. A marketplace served by `marketplace serve` is
+  added to an Organization only on Enterprise.
 
 A write needs `--org` and `--workspace` on both editions (or a context naming
 them). An OSS engine cannot list them for the CLI, so read the slugs from the
@@ -606,12 +608,16 @@ sends no writes. It may still read current state when the recap depends on it;
 `agent chat` sends one turn through the **playground** route and
 streams the reply. The message is text only: from engine 1.3.6 the chat stream
 takes no image or file parts and at most 100 messages, and `--temperature` takes
-0 to 2, which the CLI checks before sending. Reply text goes to stdout as it arrives; steps, reasoning and
+0 to 2, which the CLI checks before sending. The agent's Web channel must be on
+and, from engine 1.4.0, the agent active; otherwise the engine answers `404`
+"Unknown model", and the CLI names those two switches. Reply text goes to stdout as it arrives; steps, reasoning and
 tool calls go to stderr, so a pipe receives the answer alone. `--json` switches to
 JSON Lines — one engine frame per line, tagged with its name and carrying the
-original payload. `--expect <text>` exits `1` when the assembled reply does not
-contain that text: the tool worked, the scenario did not hold. An `error` frame
-exits `3`, because the turn never completed.
+original payload. `--expect <text>` exits `1` when the reply does not contain
+that text: the tool worked, the scenario did not hold. From engine 1.4.0 the
+`done` frame carries the reply as stored, and `--expect` checks that one: the
+streamed text also holds intermediate steps the stored reply may drop. An
+`error` frame exits `3`, because the turn never completed.
 
 When the turn ends, the conversation the engine recorded it in is named on
 stderr, so it can be inspected with `agent conversations show` or continued with
@@ -733,7 +739,9 @@ Several of these carry a sharp edge worth stating plainly.
 the recap says so rather than reading as "enable these".
 
 `agent tasks run` is a real run — it calls the model and delivers to the task's
-outbound channel, exactly as the scheduler would. From engine 1.3.6 an interval
+outbound channel, exactly as the scheduler would. The engine starts it and answers
+at once; from engine 1.4.0 it answers `409` while a run of the task is going or
+the agent is inactive. From engine 1.3.6 an interval
 schedule's `everyMs` is an integer of at least `60000`, and a schedule that does
 not fit its type answers `400` naming the field.
 
@@ -777,6 +785,24 @@ used to fall back to a deployment-wide window; it does not any more — the colu
 is `NOT NULL` and `agent retention set` refuses a payload without a positive
 `retentionDays`, because the window is the most destructive value in the product
 and it is now declared rather than inherited.
+
+From engine 1.4.0 a policy keeps each kind of data for a window of its own:
+`categoryWindows` takes `debug`, `toolActivity`, `automations`, `memories`,
+`telemetry` and `governance` in days, and `"forever"` for `governance`. A
+category left out follows `retentionDays`, and `debug`, `toolActivity` and
+`automations` may not outlive it. `agent retention show` lists every window and
+`maxWindowDays`, the deployment's analytics limit (3650 days unless a Platform
+Admin lowered it), which no window may exceed. `agent retention set` no longer
+needs `preserveGovernance`. A payload with `categoryWindows` replaces the stored
+windows; one without them is the engine's legacy path, which keeps the stored
+windows and checks `preserveGovernance` and `retentionDays` against them, so an
+old payload can be refused for a window it never named. The recap says which
+path a payload takes.
+
+```bash
+printf '%s' '{"enabled":true,"schedule":{"type":"cron","expression":"0 3 * * *"},"retentionDays":90,"categoryWindows":{"debug":7,"governance":"forever"}}' \
+  | polyant-cli --context engineering agent retention set acme --file - --yes
+```
 
 `agent update --set <field>=<value>` reaches the writable settings with no flag of
 their own — timezone and locale, the debounce and typing delays, the cache TTL,
@@ -830,7 +856,9 @@ AUTO-DISABLED column names why the **engine** turned a channel off — a webhook
 that kept rejecting, say — and stays `-` when a person did it, or when nobody
 has.
 
-`agent models` reports VISION beside THINKING. It is what decides whether a
+`agent models` names the organization it reads for, and from engine 1.4.0 also
+lists that organization's own model endpoints, each as `custom-<id> (<connection
+name>)`. `agent models` reports VISION beside THINKING. It is what decides whether a
 channel may hand that model an image: a model without it drops attachments rather
 than failing the turn. Both come from the engine's catalog, never from a guess at
 the model id.
@@ -898,11 +926,9 @@ agent with no traffic.
 `monitor events` names the conversation each event belongs to, in a
 `CONVERSATION` column. `--conversation <id>` asks the tool audit for one
 conversation, which is what lines a turn's tool calls up with `monitor traces`
-and `agent messages` for the same id — but the engine drops the parameter today:
-`GET /api/audit-logs` declares `instanceId`, `toolName`, `action`, `search`,
-`from` and `to`, and nothing else, so the flag is sent, ignored, and answered
-with the whole log. Until the route takes it, the column is the filter that
-holds. Every audit row also carries the assistant message it served; that is in
+and `agent messages` for the same id. An engine older than 1.1.0-ee and 1.2.0
+drops the parameter and answers with the whole log; there the column is the
+filter that holds. Every audit row also carries the assistant message it served; that is in
 `--json` rather than in the table.
 
 `status` probes `/health` and the agent list **independently**: whichever one the
@@ -1189,7 +1215,13 @@ ones granted to it, and two rows can share a name when an organisation
 deliberately overrides a platform skill — so `OWNER` is always printed and is not
 inferrable from anything else. `skill set` reads the catalog to decide whether it
 is creating or versioning, because the engine refuses a create for a name it
-already holds; `--description` is required only for the first case. `skill import`
+already holds; `--description` is required only for the first case. The
+`requiredEnv` list in the file's YAML frontmatter (names, `description`,
+`sensitive`, true by default) is sent with every `skill set` write, since the
+engine refuses `agent skills env set` for a key the skill does not declare; the
+`requiredTools` list (tool names) travels the same way, and the engine refuses a
+tool the organisation does not hold. A version written from a file without these
+lists requires nothing. `skill import`
 names on stderr anything the engine skipped, which the counts alone hide.
 
 ### `polyant-cli governance`
@@ -1254,9 +1286,64 @@ keeping the previous set if the reload fails to compile.
 It exits `2` for a wrong token, agent or project, `3` for an engine it could not
 reach, and `0` when you interrupt it.
 
-A dev session lives in memory on **one** engine node: with more than one
-replica, turns served by the others equip no dev tools. Every `dev` read says
-so. The permission is `agent.dev:write` (admin and above).
+Before engine 1.4.0 a dev session lived in memory on **one** engine node, and
+with more than one replica the turns served by the others equipped no dev tools;
+`dev token status` says so when the engine reports it. From 1.4.0 the session
+serves every engine process, and turning dev mode off revokes the agent's dev
+tokens. The permission is `agent.dev:write` (admin and above).
+
+### `polyant-cli marketplace`
+
+Your own plugin projects, served as an **unsigned marketplace** from this
+machine, so an Organization can install them the way it installs a plugin from
+the official marketplace: as a versioned release, digest checked.
+
+```bash
+# build every project given (default: the current directory) and serve /v1/*
+polyant-cli marketplace serve ./my-plugin ./other-plugin --port 4870
+
+# in another terminal: an HTTPS origin for the engine to reach
+ngrok http 4870
+```
+
+Each project is a plugin directory with a `plugin.json` (`namespace`, a SemVer
+`version`, an `engine` range) and its dependencies installed; the dev kit's
+`templates/plugin` is one. Each is bundled with esbuild into one `worker.mjs`
+with its dependencies inlined, and the tool and hook definitions are read from
+that bundle in a child process. The output directory (`--out`, default
+`.polyant-marketplace/`) holds `v1/catalog.json` and `v1/artifacts/…`; add it to
+`.gitignore`.
+
+Add the HTTPS origin in Polyant under Organization → Integrations → Your
+marketplaces → Add as an unsigned marketplace, and install from Integrations →
+Add → Marketplace. That needs Polyant Enterprise 1.4.0-ee, a Platform Admin who
+granted the Organization **Own marketplaces** and **Unsigned own marketplaces**,
+and the installation setting **Read unsigned marketplaces** on. A plugin whose
+`namespace` an official or engine-image plugin already uses is left out of the
+Organization's catalogue: rename it.
+
+- **A version is immutable.** The engine refuses a version it has verified with
+  different bytes, so `marketplace serve` refuses to rebuild a version already
+  in the output directory with a different digest: bump `version` in
+  `plugin.json` and restart. Earlier versions stay in the catalogue.
+- **The catalogue is unsigned.** There is no `/v1/catalog.sig.json`; it answers
+  `404`, and the engine does not ask for it when the marketplace is unsigned.
+  `generatedAt` grows with every start, even when the clock does not, because
+  the engine refuses an older catalogue as a rollback.
+- `--token-env <VAR>` requires `Authorization: Bearer $VAR` on every request;
+  give the engine the same token when adding the marketplace. There is no
+  `--token` flag.
+- It listens on `127.0.0.1` only. stdout carries the local URL (one JSON object
+  with `--json`); the build log and one line per request go to stderr. It does
+  not terminate until interrupted, and exits `0` then. A manifest or build
+  problem exits `2` before anything is served.
+
+For edit-and-retry against one agent, `dev connect` is faster: it needs no
+version bump and no install.
+
+The whole loop, from the Organization's grant to switching it off, is written
+for a coding agent in `.claude/skills/local-plugin-marketplace/` (linked from
+`.agents/skills/`).
 
 ### `polyant-cli whoami`
 
