@@ -36,7 +36,7 @@ import type { DevCommandDependencies } from "./dev.js";
  * 1.12, the SDK the engine itself runs. When this CLI grows another capability
  * that needs the SDK, this constant moves with it.
  */
-const SDK_SPECIFIER = "git+https://github.com/polyant-ai/polyant-sdk.git#v1.12.0";
+const SDK_SPECIFIER = "git+https://github.com/polyant-ai/polyant-sdk.git#v1.13.0";
 const ZOD_SPECIFIER = "^3.23.0";
 const TSX_SPECIFIER = "^4.19.0";
 
