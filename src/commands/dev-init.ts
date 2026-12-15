@@ -31,10 +31,12 @@ import type { DevCommandDependencies } from "./dev.js";
  * `*.hook.ts` files were skipped without a word. The dev bridge for
  * `ctx.artifacts` arrived in SDK 1.9: on an older tag a tool that hands a file
  * to another tool finds no `ctx.artifacts` under `dev connect`, although the
- * engine provides it. When this CLI grows another capability that needs the
- * SDK, this constant moves with it.
+ * engine provides it. `ctx.ai` and `ctx.abortSignal` on a tool, which engine
+ * 1.4.0 serves to a dev session too, arrived in SDK 1.11, and Zod 4 schemas in
+ * 1.12, the SDK the engine itself runs. When this CLI grows another capability
+ * that needs the SDK, this constant moves with it.
  */
-const SDK_SPECIFIER = "git+https://github.com/polyant-ai/polyant-sdk.git#v1.9.0";
+const SDK_SPECIFIER = "git+https://github.com/polyant-ai/polyant-sdk.git#v1.12.0";
 const ZOD_SPECIFIER = "^3.23.0";
 const TSX_SPECIFIER = "^4.19.0";
 
