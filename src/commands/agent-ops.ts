@@ -581,7 +581,8 @@ async function tasksRun(args: string[], context: CommandContext | undefined, dep
 
   const res = await call(deps, scope, { method: "POST", path: agentPath(slug, `/scheduled-tasks/${encodeURIComponent(id)}/run`) });
   if (wantsJson(context)) return writeRawResponse(deps.io, res.raw);
-  deps.io.stdout(`Ran scheduled task ${id}.\n`);
+  // The engine fires the run and answers at once; the run's outcome is in its log.
+  deps.io.stdout(`Started scheduled task ${id}.\n`);
 }
 
 // --- event sources -----------------------------------------------------------
@@ -713,7 +714,7 @@ async function retentionShow(args: string[], context: CommandContext | undefined
   const res = await call(deps, scope, { path: agentPath(slug, "/retention") });
   if (wantsJson(context)) return writeRawResponse(deps.io, res.raw);
 
-  const body = (res.body ?? {}) as { policy?: Record<string, unknown> | null };
+  const body = (res.body ?? {}) as { policy?: Record<string, unknown> | null; maxWindowDays?: unknown };
   if (body.policy === null || body.policy === undefined) {
     // There is no deployment default any more: `RETENTION_DEFAULT_DAYS` is gone
     // and a policy must state its own window, so no policy means nothing is ever
@@ -721,12 +722,65 @@ async function retentionShow(args: string[], context: CommandContext | undefined
     // exists and described the opposite behaviour.
     return deps.io.stdout(`Agent ${slug} has no retention policy: nothing is purged on a schedule.\n`);
   }
-  writePrettyResource(deps.io, [
+  // From engine 1.4.0 a policy keeps each kind of data for its own window. The
+  // old `preserveGovernance` flag is still in the row, but it only says whether
+  // governance outlives the conversations, so the windows replace it here.
+  const windows = body.policy.categoryWindows;
+  const rows = [
     { label: "enabled", value: text(body.policy.enabled) },
     { label: "retentionDays", value: text(body.policy.retentionDays) },
-    { label: "preserveGovernance", value: text(body.policy.preserveGovernance) },
+    ...(isRecord(windows) || windows === null
+      ? RETENTION_CATEGORIES.map((category) => ({
+          label: category,
+          value: describeWindow((windows ?? {})[category]),
+        }))
+      : [{ label: "preserveGovernance", value: text(body.policy.preserveGovernance) }]),
     { label: "schedule", value: JSON.stringify(body.policy.schedule ?? null) },
-  ]);
+    ...(body.maxWindowDays === undefined ? [] : [{ label: "maxWindowDays", value: text(body.maxWindowDays) }]),
+  ];
+  writePrettyResource(deps.io, rows);
+}
+
+/** The kinds of data a retention policy keeps for a window of their own (engine 1.4.0). */
+export const RETENTION_CATEGORIES = ["debug", "toolActivity", "automations", "memories", "telemetry", "governance"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A category without its own window follows the conversations'; governance may be kept forever. */
+function describeWindow(value: unknown): string {
+  if (value === undefined || value === null) return "follows conversations";
+  if (value === "forever") return "forever";
+  return `${text(value)} days`;
+}
+
+/** The recap lines for what a retention write does to each kind of data. */
+export function retentionWindowLines(body: Record<string, unknown>): string[] {
+  const windows = body.categoryWindows;
+  if (isRecord(windows)) {
+    const set = RETENTION_CATEGORIES.filter((category) => windows[category] !== undefined);
+    const follow = RETENTION_CATEGORIES.filter((category) => windows[category] === undefined);
+    return [
+      ...set.map((category) =>
+        windows[category] === "forever" ? `Keep ${category} forever.` : `Keep ${category} for ${describeWindow(windows[category])}.`,
+      ),
+      ...(follow.length === 0 ? [] : [`${follow.join(", ")} follow the conversations' window.`]),
+      "This replaces every category window stored before.",
+    ];
+  }
+  // A body without categoryWindows is the engine's legacy path: it keeps the
+  // windows already stored and reads preserveGovernance against them.
+  return [
+    ...(body.preserveGovernance === undefined
+      ? []
+      : [
+          body.preserveGovernance === true
+            ? "Governance records are kept forever (legacy preserveGovernance)."
+            : "Governance records go with the conversations (legacy preserveGovernance).",
+        ]),
+    "No categoryWindows given: the engine keeps the category windows already stored.",
+  ];
 }
 
 async function retentionSet(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
@@ -735,7 +789,8 @@ async function retentionSet(args: string[], context: CommandContext | undefined,
   assertKnown(options, { value: ["--file", "--confirm"] }, "agent retention set option");
   const file = requireFile(options, "retention set");
   const body = await readPayloadObject(deps, file);
-  for (const field of ["enabled", "schedule", "retentionDays", "preserveGovernance"]) {
+  // preserveGovernance is optional from engine 1.4.0: categoryWindows replace it.
+  for (const field of ["enabled", "schedule", "retentionDays"]) {
     if (body[field] === undefined) throw new ConfigError(`The retention payload needs a ${field}.`);
   }
   // The window is the most destructive value in the product and it is now
@@ -755,7 +810,7 @@ async function retentionSet(args: string[], context: CommandContext | undefined,
     title: `Set ${slug}'s retention policy`,
     changes: [
       `Keep ${text(body.retentionDays)} days of conversations; delete what is older on the policy's schedule.`,
-      body.preserveGovernance === true ? "Governance records are preserved." : "Governance records are purged along with the conversations.",
+      ...retentionWindowLines(body),
       "Deletion is permanent — the engine has no archive.",
     ],
   };
@@ -1119,6 +1174,15 @@ async function importAgent(args: string[], context: CommandContext | undefined, 
   } catch (error) {
     // Engine 1.3.6: a taken slug is a 409, where earlier engines imported the
     // agent as `<slug>-imported` without being asked.
+    // Engine 1.4.0: a slug deleted or renamed less than 24 hours ago is
+    // quarantined, and its 409 already says when it can be reused.
+    if (slug === undefined && error instanceof RemoteError && error.status === 409 && /can be reused after/.test(error.message)) {
+      throw new RemoteError(
+        `${error.message} Import under another slug with --slug <new-slug> (and --name <name>), or wait.`,
+        error.code,
+        error.status,
+      );
+    }
     if (slug === undefined && error instanceof RemoteError && error.status === 409) {
       throw new RemoteError(
         `${error.message} — agent slugs are unique across the deployment. Import under another one with --slug <new-slug> (and --name <name>).`,
@@ -1193,16 +1257,23 @@ async function models(args: string[], context: CommandContext | undefined, deps:
   assertKnown(args, { value: ["--provider"] }, "agent models option");
   const provider = takeValue(args, "--provider");
   const scope = await scopeFor(deps, context, "read");
-  const res = await call(deps, scope, { path: "/api/instances/models" });
+  // Naming the organization lists its own model endpoints too (engine 1.4.0);
+  // without it the engine answers with the deployment's catalog alone.
+  const res = await call(deps, scope, {
+    path: "/api/instances/models",
+    ...(scope.org === undefined ? {} : { orgSlug: scope.org }),
+  });
   if (wantsJson(context)) return writeRawResponse(deps.io, res.raw);
 
-  const providers = (res.body as { providers?: Record<string, { models?: ModelRow[] }> } | null)?.providers ?? {};
+  const providers =
+    (res.body as { providers?: Record<string, { label?: string; models?: ModelRow[] }> } | null)?.providers ?? {};
   const rows: string[][] = [];
   for (const [name, entry] of Object.entries(providers)) {
     if (provider !== undefined && name !== provider) continue;
     for (const model of entry.models ?? []) {
       rows.push([
-        name,
+        // A custom endpoint is `custom-<uuid>`; its label is the connection's name.
+        typeof entry.label === "string" ? `${name} (${entry.label})` : name,
         text(model.id),
         text(model.tier),
         text(model.costInput),
@@ -1478,16 +1549,25 @@ The old token stops working immediately — update every producer first.`,
   retention: {
     show: {
       summary: "show an agent's retention policy",
-      usage: "Usage: polyant-cli agent retention show <slug>\n\nNo policy means nothing is purged on a schedule: there is no deployment-wide\nwindow to fall back on.",
+      usage:
+        "Usage: polyant-cli agent retention show <slug>\n\nNo policy means nothing is purged on a schedule: there is no deployment-wide\nwindow to fall back on. From engine 1.4.0 it lists the window of each kind of\ndata and maxWindowDays, the longest window the deployment allows.",
       action: retentionShow,
     },
     set: {
       summary: "set the retention policy from a JSON file or stdin",
       usage: `Usage: polyant-cli agent retention set <slug> --file <path|->
 
-Needs enabled, schedule, retentionDays and preserveGovernance. retentionDays is
-a positive integer and is refused absent or null: a policy has to state how much
-history it keeps. Purging is permanent — the engine has no archive.`,
+Needs enabled, schedule and retentionDays. retentionDays is a positive integer
+and is refused absent or null: a policy has to state how much history it keeps.
+Purging is permanent — the engine has no archive.
+
+From engine 1.4.0, categoryWindows sets a window per kind of data: debug,
+toolActivity, automations, memories, telemetry and governance, in days
+("forever" for governance). A category left out follows retentionDays; debug,
+toolActivity and automations may not outlive it. A payload with categoryWindows
+replaces the stored windows; one without them keeps the stored windows and
+reads the legacy preserveGovernance against them. No window may exceed the
+deployment's limit, which \`agent retention show\` reports as maxWindowDays.`,
       action: retentionSet,
       mutates: true,
     },

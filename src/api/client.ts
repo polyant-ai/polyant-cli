@@ -19,6 +19,14 @@ export const KEY_HEADER = "X-Polyant-Key";
  */
 export const WORKSPACE_HEADER = "x-workspace-slug";
 
+/**
+ * The organization a request addresses. Most management routes take it from the
+ * key or the workspace; a few list something per organization only when the
+ * request names it here, as `GET /api/instances/models` does for an
+ * organization's own model endpoints (engine 1.4.0).
+ */
+export const ORG_HEADER = "x-org-slug";
+
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** Routes that live outside /api, which callers get wrong systematically. */
@@ -51,6 +59,8 @@ export interface RequestOptions {
   bearer?: string;
   /** Slug of the active workspace, for management routes that resolve one. */
   workspaceSlug?: string;
+  /** Slug of the addressed organization, for the routes that read `x-org-slug`. */
+  orgSlug?: string;
   /**
    * Read a successful body as bytes into `ApiResponse.bytes` instead of text: a
    * recording's audio would not survive a UTF-8 decode. An error body is still
@@ -110,6 +120,7 @@ function buildHeaders(target: ResolvedTarget, opts: RequestOptions): Record<stri
     : { [KEY_HEADER]: target.key };
   if (opts.body !== undefined || opts.rawBody !== undefined) headers["Content-Type"] = "application/json";
   if (opts.workspaceSlug !== undefined) headers[WORKSPACE_HEADER] = opts.workspaceSlug;
+  if (opts.orgSlug !== undefined) headers[ORG_HEADER] = opts.orgSlug;
   return headers;
 }
 
