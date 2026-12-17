@@ -958,7 +958,11 @@ async function complianceReports(args: string[], context: CommandContext | undef
       );
     }
   }
-  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--confirm"] }, "agent compliance reports option");
+  // Every report is complete: there is no type to choose, and the engine refuses `type` with 400.
+  if (options.includes("--type")) {
+    throw new ConfigError("--type was removed: every report is complete, with every part. Drop --type.");
+  }
+  assertKnown(options, { value: ["--id", "--from", "--to", "--confirm"] }, "agent compliance reports option");
   const id = takeValue(options, "--id");
   const from = takeValue(options, "--from");
   const to = takeValue(options, "--to");
@@ -967,14 +971,13 @@ async function complianceReports(args: string[], context: CommandContext | undef
     if (from === undefined || to === undefined) {
       throw new ConfigError("Generating a report needs both --from and --to (YYYY-MM-DD, or an ISO date-time).");
     }
-    const type = takeValue(options, "--type");
     const scope = await scopeFor(deps, context);
     const plan = { title: `Generate a compliance report for ${slug}`, changes: [`Cover ${from} to ${to}.`] };
     if (!(await preflight(deps, scope, context, options, plan))) return;
     const res = await call(deps, scope, {
       method: "POST",
       path: agentPath(slug, "/compliance/reports"),
-      body: { from, to, ...(type === undefined ? {} : { type }) },
+      body: { from, to },
     });
     return writeRawResponse(deps.io, res.raw);
   }
@@ -1509,12 +1512,13 @@ enforcement is block, warn or log. The engine answers 400 for anything else.`,
     reports: {
       summary: "list compliance reports, show one, or generate one",
       usage: `Usage: polyant-cli agent compliance reports <slug> [--id <id>]
-       polyant-cli agent compliance reports <slug> --from <day> --to <day> [--type full|audit_trail]
+       polyant-cli agent compliance reports <slug> --from <day> --to <day>
 
 A report covers a period. A day (YYYY-MM-DD) is a whole day in UTC and both
 days are included: --from 2026-11-01 --to 2026-11-30 covers November. An ISO
-date-time is an exact instant, and --to is then excluded. The report names the
-versions the agent ran on in the period (\`polyant-cli agent versions list <slug>\`).`,
+date-time is an exact instant, and --to is then excluded. Every report is
+complete. The report names the versions the agent ran on in the period
+(\`polyant-cli agent versions list <slug>\`).`,
       action: complianceReports,
       mutates: true,
     },

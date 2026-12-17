@@ -670,22 +670,22 @@ describe("agent compliance system", () => {
 
 describe("agent compliance reports", () => {
   // The engine's report schema is strict: since reports cover a period it answers 400 for
-  // periodFrom, periodTo, version or snapshotVersion.
-  it("sends the period as from and to, with the type when given", async () => {
+  // periodFrom, periodTo, version, snapshotVersion or type.
+  it("sends the period as from and to", async () => {
     const h = harness([response({ id: "r-1" }, 201)]);
 
     await leaf(h.command, ["compliance", "reports"])(
-      ["acme", "--from", "2026-11-01", "--to", "2026-11-30", "--type", "audit_trail"],
+      ["acme", "--from", "2026-11-01", "--to", "2026-11-30"],
       context({ yes: true }),
     );
 
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0]).toMatchObject({ method: "POST", path: "/api/instances/acme/compliance/reports" });
-    expect(h.calls[0].body).toEqual({ from: "2026-11-01", to: "2026-11-30", type: "audit_trail" });
+    expect(h.calls[0].body).toEqual({ from: "2026-11-01", to: "2026-11-30" });
     expect(h.out.join("")).toBe(JSON.stringify({ id: "r-1" }));
   });
 
-  it("leaves the type to the engine when not given", async () => {
+  it("sends an ISO date-time period as given", async () => {
     const h = harness([response({ id: "r-1" }, 201)]);
 
     await leaf(h.command, ["compliance", "reports"])(
@@ -714,6 +714,18 @@ describe("agent compliance reports", () => {
         context({ yes: true }),
       ),
     ).rejects.toThrow(new RegExp(`${flag} is gone: a report covers a period, --from to --to`));
+    expect(h.calls).toHaveLength(0);
+  });
+
+  it("refuses the removed --type flag, saying every report is complete, before sending", async () => {
+    const h = harness([]);
+
+    await expect(
+      leaf(h.command, ["compliance", "reports"])(
+        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--type", "full"],
+        context({ yes: true }),
+      ),
+    ).rejects.toThrow(/--type was removed: every report is complete/);
     expect(h.calls).toHaveLength(0);
   });
 
