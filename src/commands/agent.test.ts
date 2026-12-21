@@ -405,6 +405,23 @@ describe("agent update", () => {
     expect(h.err.join("")).toContain("The chat role must be bound to a connection for openai");
   });
 
+  // Engine 1.4.0: deactivating stops the agent's channels and its public routes.
+  it("says what a status change does to the agent's traffic", async () => {
+    const off = harness([response({ instance: { ...AGENT, status: "active" } }), response({ instance: { ...AGENT, status: "inactive" } })]);
+    await leaf(off.command, ["update"])(["acme", "--status", "inactive"], context({ yes: true }));
+    expect(off.err.join("")).toContain("Its channels stop and their provider webhooks are removed");
+
+    const on = harness([response({ instance: { ...AGENT, status: "inactive" } }), response({ instance: { ...AGENT, status: "active" } })]);
+    await leaf(on.command, ["update"])(["acme", "--status", "active"], context({ yes: true }));
+    expect(on.err.join("")).toContain("Its enabled channels start");
+  });
+
+  it("says a deleted agent's slug stays reserved for a day", async () => {
+    const h = harness([response({ ok: true })]);
+    await leaf(h.command, ["delete"])(["acme", "--confirm", "acme"], context({ yes: true }));
+    expect(h.err.join("")).toContain("stays reserved for 24 hours");
+  });
+
   it("refuses an update with no field to change", async () => {
     const h = harness([]);
     await expect(leaf(h.command, ["update"])(["acme"], context({ yes: true }))).rejects.toThrow(/at least one field/);

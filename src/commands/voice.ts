@@ -245,8 +245,8 @@ address that also carries WebSockets. Enterprise only, engine 1.2.0-ee or later.
       summary: "print the voice channel's settings as the JSON that settings set takes",
       usage: `Usage: polyant-cli agent channels voice settings show <slug>
 
-stdout is the settings object — enabled, twilio, speech, judges, profile — ready
-to version and send back with \`settings set\`. Whether the Twilio Auth Token is
+stdout is the settings object — enabled, twilio, speech, judges, profile and,
+from engine 1.4.0, answer — ready to version and send back with \`settings set\`. Whether the Twilio Auth Token is
 stored goes to stderr; the token itself is never returned. With --json the
 engine's response is printed unchanged.`,
       action: settingsShow,
