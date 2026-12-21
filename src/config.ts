@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { parse, stringify } from "yaml";
 import { ConfigError } from "./exit.js";
@@ -9,7 +10,17 @@ export interface TargetSpec {
   baseUrl: string;
   /** NAME of the environment variable holding the key — never the value. */
   keyEnv: string;
+  /**
+   * Where to find the key when `keyEnv` is unset: a macOS Keychain generic
+   * password. Only the lookup coordinates live here, never the value.
+   */
+  keychain?: KeychainRef;
   prod?: boolean;
+}
+
+export interface KeychainRef {
+  service: string;
+  account: string;
 }
 
 /** A non-secret, named selection of target and management scope. */
@@ -38,6 +49,8 @@ export interface ResolveOptions {
   env: Record<string, string | undefined>;
   target?: string;
   url?: string;
+  /** Injected by tests; defaults to the macOS `security` tool. */
+  readKeychain?: (ref: KeychainRef) => string | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -93,13 +106,38 @@ function optionalProd(name: string, value: unknown): boolean | undefined {
   return value;
 }
 
+/** Keychain items the CLI may read: only those created for it. */
+export const KEYCHAIN_SERVICE_PREFIX = "polyant-cli";
+
+function optionalKeychain(name: string, value: unknown): KeychainRef | undefined {
+  if (value === undefined) return undefined;
+  const valid = (field: unknown): field is string => typeof field === "string" && field.trim().length > 0;
+  if (!isRecord(value) || !valid(value.service) || !valid(value.account)) {
+    throw new ConfigError(
+      `${CONFIG_FILE}: target "${name}" "keychain" needs non-empty strings "service" and "account".`,
+    );
+  }
+  // The coordinates come from a versioned file: without this limit a cloned
+  // repository could name any Keychain item, such as another tool's token, and
+  // have it sent as the bearer key to a baseUrl of its choosing.
+  if (!value.service.startsWith(KEYCHAIN_SERVICE_PREFIX)) {
+    throw new ConfigError(
+      `${CONFIG_FILE}: target "${name}" "keychain.service" must start with "${KEYCHAIN_SERVICE_PREFIX}" ` +
+        `(got ${JSON.stringify(value.service)}); the CLI reads only its own Keychain items.`,
+    );
+  }
+  return { service: value.service, account: value.account };
+}
+
 function validateTarget(name: string, raw: unknown): TargetSpec {
   if (!isRecord(raw)) throw new ConfigError(`${CONFIG_FILE}: target "${name}" must be a mapping.`);
   rejectLiteralKey(`target "${name}"`, raw);
   const prod = optionalProd(name, raw.prod);
+  const keychain = optionalKeychain(name, raw.keychain);
   return {
     baseUrl: requireBaseUrl(name, raw.baseUrl),
     keyEnv: requireKeyEnv(name, raw.keyEnv),
+    ...(keychain === undefined ? {} : { keychain }),
     ...(prod === undefined ? {} : { prod }),
   };
 }
@@ -229,6 +267,41 @@ function resolveFromEnvOnly(opts: ResolveOptions): ResolvedTarget {
   };
 }
 
+/**
+ * Reads a generic password through `/usr/bin/security`, a fixed system binary:
+ * a Keychain item granted "Always Allow" to it is then read without a prompt by
+ * every new process, whatever Node version runs the CLI. The coordinates come
+ * from the versioned config, so they are passed as argv, never through a shell.
+ * A missing item (exit 44) is undefined; any other failure is reported.
+ */
+export function readMacKeychain(ref: KeychainRef): string | undefined {
+  if (process.platform !== "darwin") {
+    throw new ConfigError(`"keychain" in ${CONFIG_FILE} reads the macOS Keychain, which is not available on ${process.platform}.`);
+  }
+  try {
+    const out = execFileSync(
+      "/usr/bin/security",
+      ["find-generic-password", "-s", ref.service, "-a", ref.account, "-w"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    return out.replace(/\r?\n$/, "");
+  } catch (error) {
+    if ((error as { status?: number }).status === 44) return undefined;
+    const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
+    throw new ConfigError(
+      `Cannot read the Keychain item service "${ref.service}" account "${ref.account}"` +
+        (stderr ? ` — ${stderr}` : "."),
+    );
+  }
+}
+
+function keychainHint(ref: KeychainRef): string {
+  return (
+    ` Neither is the Keychain item service "${ref.service}" account "${ref.account}" present;` +
+    ` store it with: security add-generic-password -s ${ref.service} -a ${ref.account} -w`
+  );
+}
+
 export function resolveTarget(opts: ResolveOptions): ResolvedTarget {
   const { config, env } = opts;
   if (!config) return resolveFromEnvOnly(opts);
@@ -241,13 +314,16 @@ export function resolveTarget(opts: ResolveOptions): ResolvedTarget {
     );
   }
 
-  const key = env[spec.keyEnv];
+  // The environment wins, so CI and a one-off export keep working unchanged.
+  const fromEnv = env[spec.keyEnv];
+  const key = fromEnv || (spec.keychain ? (opts.readKeychain ?? readMacKeychain)(spec.keychain) : undefined);
   if (!key) {
     // Naming the discarded POLYANT_URL here is the point: an operator who
     // exported it is trying to retarget, and the bare key error sends them
     // looking at the key instead of at the override that never applied.
     throw new ConfigError(
       `Target "${name}" reads its key from $${spec.keyEnv}, which is unset or empty.` +
+        (spec.keychain ? keychainHint(spec.keychain) : "") +
         (env.POLYANT_URL === undefined
           ? ""
           : ` POLYANT_URL is set, and ${CONFIG_FILE} takes precedence over it — ` +

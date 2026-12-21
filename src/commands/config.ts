@@ -2,7 +2,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Command, CommandContext } from "../command.js";
-import { CONFIG_FILE, parseWorkspaceConfig, serializeWorkspaceConfig, type WorkspaceConfig } from "../config.js";
+import { CONFIG_FILE, parseWorkspaceConfig, serializeWorkspaceConfig, type TargetSpec, type WorkspaceConfig } from "../config.js";
 import { ConfigError } from "../exit.js";
 import { confirmMutation, type ConfirmationIO } from "../runtime/confirm.js";
 import { assertKnown, takeValue } from "../runtime/flags.js";
@@ -136,12 +136,16 @@ async function doctor(deps: ConfigCommandDependencies): Promise<void> {
   const config = parseWorkspaceConfig(existing);
   const lines = [`${deps.configPath}: valid`];
   for (const name of Object.keys(config.targets).sort()) {
-    const keyEnv = config.targets[name].keyEnv;
+    const { keyEnv, keychain } = config.targets[name];
     // A presence check is deliberately the only interaction with the secret:
     // diagnostic output may name the expected variable but must never carry it.
     // `VAR=value` without `export` sets a shell variable a child never sees, so
     // the most common cause of "unset" is named rather than left to be guessed.
-    const hint = deps.env[keyEnv] ? "set" : "unset — is it exported?";
+    const hint = deps.env[keyEnv]
+      ? "set"
+      : keychain
+        ? `unset — falls back to Keychain service "${keychain.service}" account "${keychain.account}"`
+        : "unset — is it exported?";
     lines.push(`target ${name}: ${keyEnv} is ${hint}`);
   }
   deps.io.stdout(`${lines.join("\n")}\n`);
@@ -173,6 +177,11 @@ async function addTarget(args: string[], context: CommandContext | undefined, de
   await writeYaml(deps, text, yaml, `Add target ${name}`, [`Add target ${name} with key environment name ${keyEnv}.`], context);
 }
 
+function withoutProd(target: TargetSpec): Omit<TargetSpec, "prod"> {
+  const { prod: _prod, ...rest } = target;
+  return rest;
+}
+
 async function editTarget(args: string[], context: CommandContext | undefined, deps: ConfigCommandDependencies): Promise<void> {
   const [name] = args;
   if (name === undefined || name.startsWith("--")) throw new ConfigError("config target edit needs a target name.");
@@ -189,6 +198,9 @@ async function editTarget(args: string[], context: CommandContext | undefined, d
     targets: {
       ...config.targets,
       [name]: {
+        // Start from the declared target so fields this command does not edit,
+        // such as `keychain`, survive the rewrite.
+        ...withoutProd(target),
         baseUrl: context?.global.url ?? target.baseUrl,
         keyEnv: takeValue(options, "--key-env") ?? target.keyEnv,
         ...(prod ? { prod: true } : {}),
