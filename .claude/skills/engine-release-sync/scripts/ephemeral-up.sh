@@ -111,6 +111,11 @@ curl -sf "http://localhost:$API_PORT/health" >/dev/null || { tail -30 "$WORKDIR/
 echo "• credentials" >&2
 read -r USER_ID ORG_ID < <(docker exec "$PG_NAME" psql -U polyant -d polyant -Atc \
   "select u.id || ' ' || o.id from users u, organizations o where u.email='admin@cli-sync.local' and o.is_default" | tr '|' ' ')
+# From engine 1.4.0 the seeded admin must change its password before any API
+# call (403 password_change_required). This instance is throwaway, so the flag
+# is cleared in the database instead of driving the change-password flow.
+docker exec "$PG_NAME" psql -U polyant -d polyant -qc \
+  "update users set must_change_password = false where email='admin@cli-sync.local'" >/dev/null
 SESSION=$(node "$HERE/mint-session.mjs" "$ENGINE/node_modules" "$AUTH_SECRET" "$USER_ID" admin@cli-sync.local "$ORG_ID")
 echo "$SESSION" >"$WORKDIR/session.tok"
 B=http://localhost:$API_PORT

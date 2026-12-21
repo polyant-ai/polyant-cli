@@ -18,13 +18,13 @@ one agent within seconds, use dev mode instead (`dev token issue` →
 
 ## Before you start
 
-- **Engine:** the Enterprise release that ships organization custom
-  marketplaces (not yet released at the time of writing). An OSS engine has no
-  marketplaces.
+- **Engine:** Polyant Enterprise 1.4.0-ee or later, the release that ships
+  Organization marketplaces. An OSS engine has no marketplaces.
 - **Permission:** a Platform Admin must enable, on the Organization's page
   (Platform → Organizations → the Organization → Plugins), "Own marketplaces"
   and, for an unsigned one, "Unsigned own marketplaces". The installation must
-  also have "Read unsigned marketplaces" on (Platform → General). Without them,
+  also have "Read unsigned marketplaces" on (Admin Console → Installation
+  policies → General). Without them,
   adding the marketplace is refused with an explicit 403 message.
 - **CLI:** `polyant-cli --version` works (see the README's Install section).
   `marketplace serve` talks to no engine, so it needs no target or key.
@@ -131,4 +131,5 @@ plugins installed: uninstall first.
 | catalogue refused as not valid | file a CLI bug with the catalogue; the CLI checks the format before serving |
 | a new version never appears | the old version was rebuilt without a bump (the CLI refuses that), or the page was read less than 30 seconds ago |
 | install refused for the digest | the output directory was deleted and a version an engine already verified was rebuilt; bump the version |
+| a plugin is missing from the Organization's catalogue | its `namespace` is already used by an official marketplace or an engine-image plugin, which take precedence: rename the namespace |
 | adding the marketplace is refused with a 403 | "Own marketplaces", "Unsigned own marketplaces" or "Read unsigned marketplaces" is off: ask a Platform Admin |
