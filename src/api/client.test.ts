@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { KEY_HEADER, WORKSPACE_HEADER, explainUnmatchedRoute, extractMessage, request, requestStream, statusToExitCode } from "./client.js";
+import { KEY_HEADER, WORKSPACE_HEADER, ORG_HEADER, explainUnmatchedRoute, extractMessage, request, requestStream, statusToExitCode } from "./client.js";
 import { ExitCode, RemoteError } from "../exit.js";
 import type { ResolvedTarget } from "../config.js";
 
@@ -129,6 +129,19 @@ describe("request", () => {
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
     expect((init.headers as Record<string, string>)[WORKSPACE_HEADER]).toBe("ws-1");
+  });
+
+  it("should_name_the_organization_with_a_header_only_when_asked", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await request(TARGET, { path: "/api/instances/models", orgSlug: "acme" });
+    await request(TARGET, { path: "/api/instances" });
+
+    const [, named] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    const [, plain] = fetchMock.mock.calls[1] as unknown as [URL, RequestInit];
+    expect((named.headers as Record<string, string>)[ORG_HEADER]).toBe("acme");
+    expect((plain.headers as Record<string, string>)[ORG_HEADER]).toBeUndefined();
   });
 
   it("should_omit_the_workspace_header_when_no_workspace_is_selected", async () => {

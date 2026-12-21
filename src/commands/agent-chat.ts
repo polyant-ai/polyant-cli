@@ -35,6 +35,12 @@ type EventName =
 interface Turn {
   /** Everything the agent said, in order, as it arrived. */
   readonly text: string;
+  /**
+   * The reply as the engine stored it, when `done` carries it (engine 1.4.0).
+   * The streamed deltas hold every step's text, while the stored reply may keep
+   * only the last step's, so this is what the contact or a later reader sees.
+   */
+  readonly storedReply?: string;
   readonly toolCalls: readonly string[];
   /** The conversation the engine recorded the turn in, when `done` reports it. */
   readonly conversationId?: string;
@@ -70,6 +76,7 @@ async function consume(
 ): Promise<Turn> {
   let text = "";
   let conversationId: string | undefined;
+  let storedReply: string | undefined;
   const toolCalls: string[] = [];
 
   for await (const frame of events) {
@@ -99,6 +106,7 @@ async function consume(
       // turns a one-shot reply into something the operator can follow up on with
       // `agent conversations show`, or continue with --conversation.
       if (typeof payload.conversationId === "string") conversationId = payload.conversationId;
+      if (typeof payload.text === "string") storedReply = payload.text;
       break;
     }
     if (name === "text-delta" && typeof payload.text === "string") {
@@ -115,7 +123,12 @@ async function consume(
 
   if (!json && text.length > 0 && !text.endsWith("\n")) deps.io.stdout("\n");
   if (!json && conversationId !== undefined) deps.io.stderr(`· conversation ${conversationId}\n`);
-  return { text, toolCalls, ...(conversationId === undefined ? {} : { conversationId }) };
+  return {
+    text,
+    toolCalls,
+    ...(conversationId === undefined ? {} : { conversationId }),
+    ...(storedReply === undefined ? {} : { storedReply }),
+  };
 }
 
 /** Keeps an unparsable frame in the JSON Lines output instead of dropping it. */
@@ -167,25 +180,30 @@ export async function chat(args: string[], context: CommandContext | undefined, 
   // A read: chatting does not change the agent's configuration, and requiring an
   // explicit workspace for a playground turn would make it unusable by default.
   const scope = await scopeFor(deps, context, "read");
-  const stream = await callStream(deps, scope, {
-    method: "POST",
-    path: PLAYGROUND_PATH(slug),
-    body: {
-      // The engine forces `model` to the slug and `stream` to true; sending them
-      // keeps the payload valid against the documented request shape.
-      model: slug,
-      stream: true,
-      messages: [{ role: "user", content: message }],
-      ...temperature(options),
-      ...(conversation === undefined ? {} : { chat_id: conversation }),
-    },
-    // A turn can run for minutes with no output while a tool call is in flight.
-    timeoutMs: 0,
-  });
+  const stream = await openStream(slug, () =>
+    callStream(deps, scope, {
+      method: "POST",
+      path: PLAYGROUND_PATH(slug),
+      body: {
+        // The engine forces `model` to the slug and `stream` to true; sending them
+        // keeps the payload valid against the documented request shape.
+        model: slug,
+        stream: true,
+        messages: [{ role: "user", content: message }],
+        ...temperature(options),
+        ...(conversation === undefined ? {} : { chat_id: conversation }),
+      },
+      // A turn can run for minutes with no output while a tool call is in flight.
+      timeoutMs: 0,
+    }),
+  );
 
   const turn = await consume(deps, stream.events, json);
 
-  if (expected !== undefined && !turn.text.includes(expected)) {
+  // The stored reply is what holds after the turn; the deltas also carry the text
+  // of intermediate steps the engine may not keep. Older engines send no stored
+  // reply, and the deltas are all there is.
+  if (expected !== undefined && !(turn.storedReply ?? turn.text).includes(expected)) {
     // Exit 1 is the contract's "difference or failed assertion": the tool worked,
     // the scenario did not hold.
     throw new CliError(
@@ -195,17 +213,41 @@ export async function chat(args: string[], context: CommandContext | undefined, 
   }
 }
 
+/**
+ * The chat stream serves only an agent whose Web channel is on and, from engine
+ * 1.4.0, that is active; anything else answers 404 "Unknown model", which reads
+ * like a wrong slug. The hint names the two switches.
+ */
+async function openStream<T>(slug: string, open: () => Promise<T>): Promise<T> {
+  try {
+    return await open();
+  } catch (err) {
+    if (err instanceof RemoteError && err.status === 404 && /Unknown model/.test(err.message)) {
+      throw new RemoteError(
+        `${err.message} — the engine serves agent chat only for an agent that exists, is active and has ` +
+          `its Web channel on. Check \`agent show ${slug}\` and \`agent channels show ${slug}\`.`,
+        err.code,
+        err.status,
+      );
+    }
+    throw err;
+  }
+}
+
 export const CHAT_USAGE = `Usage: polyant-cli agent chat <slug> (--message <text> | --file <path|->) [options]
 
 Sends one turn to the agent's playground stream. Reply text goes to stdout as it
 arrives; steps, reasoning and tool calls go to stderr, so a pipe receives the
 answer alone. The message is text only: from engine 1.3.6 the chat stream takes
-no image or file parts and at most 100 messages per request.
+no image or file parts and at most 100 messages per request. The agent's Web
+channel must be on and, from engine 1.4.0, the agent active; otherwise the
+engine answers 404 "Unknown model".
 
 Options:
   --message <text>       the user message
   --file <path|->        read the user message from a file, or stdin
-  --expect <text>        exit 1 unless the reply contains this text
+  --expect <text>        exit 1 unless the reply contains this text (the reply as
+                         stored, when the engine reports it)
   --conversation <id>    reuse a conversation id across turns
   --temperature <n>      override the agent's temperature for this turn, 0 to 2
   --json                 emit JSON Lines: one engine frame per line, unmodified
