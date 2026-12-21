@@ -993,26 +993,12 @@ async function agentGovernanceEvents(args: string[], context: CommandContext | u
 
 // --- compliance ------------------------------------------------------------------
 
-async function complianceModelCard(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
-  const slug = requireSlug(args, "compliance model-card");
-  const options = args.slice(1);
-  assertKnown(options, { value: ["--file", "--confirm"] }, "agent compliance model-card option");
-  const file = takeValue(options, "--file");
-
-  if (file === undefined) {
-    const scope = await scopeFor(deps, context, "read");
-    const res = await call(deps, scope, { path: agentPath(slug, "/compliance/model-card") });
-    return writeRawResponse(deps.io, res.raw);
-  }
-
-  const body = await readPayloadObject(deps, file);
-  if (body.sections === undefined) throw new ConfigError('The model-card payload needs a "sections" object.');
-  const scope = await scopeFor(deps, context);
-  const plan = { title: `Update ${slug}'s model card`, changes: [`Replace the sections read from ${file === "-" ? "stdin" : file}.`] };
-  if (!(await preflight(deps, scope, context, options, plan))) return;
-
-  const res = await call(deps, scope, { method: "PATCH", path: agentPath(slug, "/compliance/model-card"), body });
-  reportWrite(deps, context, res, `Updated ${slug}'s model card.`);
+async function complianceSystem(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
+  const slug = requireSlug(args, "compliance system");
+  assertKnown(args.slice(1), {}, "agent compliance system option");
+  const scope = await scopeFor(deps, context, "read");
+  const res = await call(deps, scope, { path: agentPath(slug, "/compliance/system") });
+  writeRawResponse(deps.io, res.raw);
 }
 
 async function complianceSnapshots(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
@@ -1048,7 +1034,11 @@ async function complianceSnapshots(args: string[], context: CommandContext | und
 async function complianceReports(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
   const slug = requireSlug(args, "compliance reports");
   const options = args.slice(1);
-  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--snapshot", "--confirm"] }, "agent compliance reports option");
+  // Every report is complete: there is no type to choose, and the engine ignores one.
+  if (options.includes("--type")) {
+    throw new ConfigError("--type was removed: every report is complete, with every part. Drop --type.");
+  }
+  assertKnown(options, { value: ["--id", "--from", "--to", "--snapshot", "--confirm"] }, "agent compliance reports option");
   const id = takeValue(options, "--id");
   const from = takeValue(options, "--from");
   const to = takeValue(options, "--to");
@@ -1068,7 +1058,6 @@ async function complianceReports(args: string[], context: CommandContext | undef
       body: {
         periodFrom: from,
         periodTo: to,
-        ...(takeValue(options, "--type") === undefined ? {} : { type: takeValue(options, "--type") }),
         ...(snapshot === undefined ? {} : { snapshotVersion: Number(snapshot) }),
       },
     });
@@ -1622,11 +1611,10 @@ enforcement is block, warn or log. The engine answers 400 for anything else.`,
     },
   },
   compliance: {
-    "model-card": {
-      summary: "show an agent's model card, or replace its sections",
-      usage: "Usage: polyant-cli agent compliance model-card <slug> [--file <path|->]\n\nWithout --file this reads; with it, it writes.",
-      action: complianceModelCard,
-      mutates: true,
+    system: {
+      summary: "show the agent as its configuration describes it: model, capabilities, policies, interventions",
+      usage: "Usage: polyant-cli agent compliance system <slug>",
+      action: complianceSystem,
     },
     snapshots: {
       summary: "list configuration snapshots, show one, or take one",
@@ -1643,7 +1631,9 @@ itself is read one version at a time with --version <n>. An engine up to
     reports: {
       summary: "list compliance reports, show one, or generate one",
       usage: `Usage: polyant-cli agent compliance reports <slug> [--id <id>]
-       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--type <t>] [--snapshot <n>]`,
+       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--snapshot <n>]
+
+Every report is complete.`,
       action: complianceReports,
       mutates: true,
     },

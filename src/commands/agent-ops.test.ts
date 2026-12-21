@@ -740,6 +740,27 @@ describe("agent governance", () => {
   });
 });
 
+describe("agent compliance system", () => {
+  it("reads the computed system description and prints it as sent", async () => {
+    const description = { agent: { slug: "acme" }, provider: { id: "nebius", model: "m-1" } };
+    const h = harness([response(description)]);
+
+    await leaf(h.command, ["compliance", "system"])(["acme"], context({ yes: true }));
+
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]).toMatchObject({ path: "/api/instances/acme/compliance/system" });
+    expect(h.calls[0].method ?? "GET").toBe("GET");
+    expect(h.out.join("")).toBe(JSON.stringify(description));
+  });
+
+  it("refuses an option before sending", async () => {
+    const h = harness([]);
+
+    await expect(leaf(h.command, ["compliance", "system"])(["acme", "--set", "x"], context({ yes: true }))).rejects.toThrow();
+    expect(h.calls).toHaveLength(0);
+  });
+});
+
 describe("agent compliance reports", () => {
   it.each(["0", "-1", "1.5", "two"])("refuses --snapshot %j before sending", async (value) => {
     const h = harness([]);
@@ -762,5 +783,18 @@ describe("agent compliance reports", () => {
     );
 
     expect(h.calls[0].body).toMatchObject({ snapshotVersion: 3 });
+    expect(h.calls[0].body).not.toHaveProperty("type");
+  });
+
+  it("refuses the removed --type flag, saying every report is complete, before sending", async () => {
+    const h = harness([]);
+
+    await expect(
+      leaf(h.command, ["compliance", "reports"])(
+        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--type", "full"],
+        context({ yes: true }),
+      ),
+    ).rejects.toThrow(/--type was removed: every report is complete/);
+    expect(h.calls).toHaveLength(0);
   });
 });

@@ -74,7 +74,7 @@ async function checksShow(args: string[], context: CommandContext | undefined, d
 /**
  * The engine's three severities, most severe first. Since 1.2.0 it also computes
  * the configuration checks the panel used to, so nearly every agent carries a
- * `note` or two ("no budget", "model card empty"): failing on any check would
+ * `note` or two ("no budget", "screening not reviewed"): failing on any check would
  * make `checkup` a gate nothing passes.
  */
 const SEVERITIES = ["broken", "warning", "note"] as const;
@@ -291,7 +291,7 @@ Prints live checks only and exits 1 when any reaches the --fail-on severity
 (default warning), so automation can distinguish an unhealthy agent from a
 command failure. A note is listed and does not fail unless --fail-on note asks
 for it: the engine raises notes on most agents, for things like a missing
-budget or an empty model card.`,
+budget or a screening not yet reviewed.`,
     action: checkup,
   },
   checks: {
