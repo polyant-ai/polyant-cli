@@ -136,12 +136,16 @@ async function doctor(deps: ConfigCommandDependencies): Promise<void> {
   const config = parseWorkspaceConfig(existing);
   const lines = [`${deps.configPath}: valid`];
   for (const name of Object.keys(config.targets).sort()) {
-    const keyEnv = config.targets[name].keyEnv;
+    const { keyEnv, keychain } = config.targets[name];
     // A presence check is deliberately the only interaction with the secret:
     // diagnostic output may name the expected variable but must never carry it.
     // `VAR=value` without `export` sets a shell variable a child never sees, so
     // the most common cause of "unset" is named rather than left to be guessed.
-    const hint = deps.env[keyEnv] ? "set" : "unset — is it exported?";
+    const hint = deps.env[keyEnv]
+      ? "set"
+      : keychain
+        ? `unset — falls back to Keychain service "${keychain.service}" account "${keychain.account}"`
+        : "unset — is it exported?";
     lines.push(`target ${name}: ${keyEnv} is ${hint}`);
   }
   deps.io.stdout(`${lines.join("\n")}\n`);

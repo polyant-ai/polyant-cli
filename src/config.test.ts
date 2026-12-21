@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   loadWorkspaceConfig,
   parseWorkspaceConfig,
@@ -244,6 +244,42 @@ describe("resolveTarget", () => {
       },
     });
     expect(t.name).toBe("env");
+  });
+});
+
+describe("keychain key source", () => {
+  const config = parseWorkspaceConfig(
+    `targets:\n  dev:\n    baseUrl: http://a\n    keyEnv: POLYANT_KEY_DEV\n    keychain:\n      service: polyant-cli\n      account: dev\n`,
+  );
+
+  it("should_parse_the_keychain_coordinates", () => {
+    expect(config.targets.dev.keychain).toEqual({ service: "polyant-cli", account: "dev" });
+  });
+
+  it("should_reject_a_keychain_without_an_account", () => {
+    expect(() =>
+      parseWorkspaceConfig(`targets:\n  dev:\n    baseUrl: http://a\n    keyEnv: K\n    keychain:\n      service: s\n`),
+    ).toThrow(/"service" and "account"/);
+  });
+
+  it("should_read_the_keychain_when_the_env_var_is_unset", () => {
+    const readKeychain = vi.fn(() => "pat_from_keychain");
+    const t = resolveTarget({ config, env: {}, readKeychain });
+    expect(t.key).toBe("pat_from_keychain");
+    expect(readKeychain).toHaveBeenCalledWith({ service: "polyant-cli", account: "dev" });
+  });
+
+  it("should_prefer_the_env_var_and_skip_the_keychain_when_both_exist", () => {
+    const readKeychain = vi.fn(() => "pat_from_keychain");
+    const t = resolveTarget({ config, env: { POLYANT_KEY_DEV: "pk_env" }, readKeychain });
+    expect(t.key).toBe("pk_env");
+    expect(readKeychain).not.toHaveBeenCalled();
+  });
+
+  it("should_explain_how_to_store_the_key_when_the_item_is_missing", () => {
+    expect(() => resolveTarget({ config, env: {}, readKeychain: () => undefined })).toThrow(
+      /security add-generic-password -s polyant-cli -a dev -w/,
+    );
   });
 });
 
