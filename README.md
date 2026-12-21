@@ -124,7 +124,7 @@ instance's. There is no negotiation: a route the engine has not shipped answers
 | 0.10.x | 1.3.6 and 1.3.6-ee, verified against the engine's develop as of 2026-11-11 (Enterprise, which serves both route sets) | adds `agent conversations recordings`, `agent conversations export-call`, `agent conversations debug` and `org workspace-assignments`; `agent import` gains `--slug` and `--name`, because the engine now answers `409` for a slug already in use where it used to import as `<slug>-imported`. `agent update --set` types each value after the field it sets (the engine now refuses `name` sent as a number), `monitor events --follow` and `agent conversations show --follow` reconnect when the engine ends the stream after 15 minutes, `agent knowledge list` reads every page and reports the total and the failed count, `agent skills env set` refuses a key the skill does not declare and says when a key is stored encrypted, `governance policy list` shows the row ID the assignment and policy writes take, and `agent chat --temperature` and `agent compliance reports --snapshot` are checked locally. `agent conversations recordings`, `export-call` and `org workspace-assignments` need Enterprise; `conversations debug` works against both |
 | 0.11.x | 1.4.0 and 1.4.0-ee, verified against the engine's develop as of 2026-12-15 (38fbb7358, with the 1.4.0-ee release preparation on top; Enterprise, which serves both route sets) | adds `marketplace serve`, which builds local plugin projects and serves them as an unsigned marketplace for an Organization to add (Enterprise 1.4.0-ee; it sends nothing to an engine itself). `agent retention show` lists the window of each kind of data and `maxWindowDays`, and `agent retention set` takes `categoryWindows` and no longer needs `preserveGovernance`, which 1.4.0 made optional. `agent models` names the organization, so 1.4.0 also lists the organization's own model endpoints. `agent chat --expect` checks the reply as stored when the engine reports it, and a `404` "Unknown model" names the two switches it needs: the Web channel on and, new in 1.4.0, the agent active. `agent update --status` says that 1.4.0 stops or starts the agent's channels, `agent delete` and `agent import` explain the 24-hour slug quarantine, `agent tasks run` reports a started run, and `dev token status` reads the issuer and the declared overrides under the names the engine sends. `dev init` scaffolds SDK 1.13.0. Every command 0.10.x sends still has its route in 1.4.0; the new Organization marketplace, connected app, custom endpoint model and in-app report routes have no command here yet |
 | 0.9.x | 1.2.x and 1.3.0, and 1.2.x-ee and 1.3.0-ee, verified against the v1.3.0 and v1.3.0-ee tags on 2026-10-14 (OSS and Enterprise); 1.3.4, 1.3.4-ee, 1.3.5 and 1.3.5-ee by comparing the route list | the first public release, under Apache-2.0, installed from this repository: the release tarball for a global install, the tag for a project. No command added or removed: 0.9.0 carries 0.8.1's command set. 0.9.1 adds none either: run without `--org` against an engine that has no `GET /api/service-context`, as an OSS engine, an organization command says `--org` is needed instead of reporting an unmatched route. Engine 1.3.4-ee adds management routes to the 1.2.0-ee list and removes or changes none, so every command 0.9.x sends still has its route; the new routes have no command here yet. Engine 1.3.5-ee adds one route, `GET /api/platform/analytics/trend` for Platform Admins, and removes or changes none. Against an OSS engine only the commands listed under [OSS and Enterprise](#oss-and-enterprise) work; the rest answer `404` |
-| 0.12.x (pending) | the next Enterprise release, with the compliance screening, not yet released | **Removes** `agent compliance model-card`: the engine no longer stores a hand-written model card, and `agent compliance system` reads the system description the engine computes from the agent's configuration (`GET /api/instances/:slug/compliance/system`); older engines and OSS answer `404`. **Removes** `agent compliance reports --type`: every compliance report is complete, and passing it fails before sending |
+| 0.12.x (pending) | the next Enterprise release, not yet released | **Removes** `agent compliance model-card`: the engine no longer stores a hand-written model card, and `agent compliance system` reads the system description the engine computes from the agent's configuration (`GET /api/instances/:slug/compliance/system`), which needs the next Enterprise release; older engines and OSS answer `404`. Against the Enterprise release that ships versioned agent configuration: adds `agent versions list\|show\|diff\|notes\|save\|restore\|publish` (versions named by label; `promote` is a deprecated alias of `publish --version`) and `agent\|org\|workspace versioning get\|set\|unset`; **removes** `agent compliance snapshots`, whose routes the engine no longer serves; `agent compliance reports` covers a period: `--from` and `--to` (days in UTC, both included, or ISO date-times) are sent as `from` and `to`, and `--version` and `--snapshot` stop with a message, because the engine's strict schema refuses `periodFrom`, `periodTo`, `version` and `snapshotVersion`. Reports generated before are listed and shown as stored. Saving, annotating, restoring and publishing need a personal token: the engine refuses a management key with `403` **Removes** `agent compliance reports --type`: every compliance report is complete, and passing it fails before sending |
 
 Against an engine older than 1.1.0 the commands added in 0.2.0 answer `404`, and
 `agent a2a enable` is a `400` — the field does not exist there. Everything else
@@ -217,8 +217,9 @@ The first Enterprise engine release after 1.3.5-ee changes two listings:
   it is asked for `?status=all`, which pages the history. `member invitations
   list` shows the open ones on any engine, and `--all` asks for the history.
 - The list of an agent's compliance snapshots no longer carries each version's
-  configuration. `agent compliance snapshots <slug>` prints the versions, and
-  `--version <n>` reads one configuration.
+  configuration. A later Enterprise release replaces compliance snapshots with
+  saved versions of the agent's configuration, read and written with
+  `agent versions`.
 
 One family is deliberately absent. Every `/api/platform/*` route — platform
 plugins, platform skills, deployment-wide analytics and audit logs — is declared
@@ -304,7 +305,7 @@ panel's URL, `/organizations/<org>/workspaces/<workspace>/…`.
 - agents: `agent chat` (the playground stream), `agent messages`, `agent budget`,
   `agent channels voice`, `agent conversations recordings` and `export-call`,
   `agent checkup`, `agent checks`, `agent health`,
-  `agent compliance`, `agent governance`, `agent retention`, `agent providers`,
+  `agent compliance`, `agent versions`, `agent versioning`, `agent governance`, `agent retention`, `agent providers`,
   `agent provider-roles`, `agent connections` and `agent shared-knowledge`;
 - administration: every `org`, `workspace`, `role` and `skill` command,
   `apikey update`, `apikey permissions` and `member invitations`;
@@ -727,7 +728,13 @@ polyant-cli agent retention show acme
 polyant-cli agent retention run acme --count-only
 
 polyant-cli agent governance show acme
-polyant-cli agent compliance snapshots acme --take --yes
+polyant-cli agent versions list acme
+polyant-cli agent versions save acme --label before-launch --yes
+polyant-cli agent versions diff acme spring before-launch
+polyant-cli agent versions restore acme spring --reason "undo prompt change" --yes --confirm acme
+polyant-cli agent versioning set acme --on --yes
+polyant-cli agent versions publish acme --label summer --yes --confirm acme
+polyant-cli agent versions publish acme --version spring --reason "summer wording confused customers" --yes --confirm acme
 
 polyant-cli agent models
 polyant-cli agent export acme > acme.json
@@ -738,6 +745,36 @@ Several of these carry a sharp edge worth stating plainly.
 
 `agent skills set` **replaces** the selection: a skill not listed is disabled, and
 the recap says so rather than reading as "enable these".
+
+A version is named by its label, the name the panel shows it by. Every
+`agent versions` command that takes a version accepts its label, matched
+whatever its case, and resolves it through the version list; a positive integer
+is the version's number, for scripts, and is shown only in `--json` output. A
+number that is also another version's label is refused as ambiguous. `agent
+versions save` and `publish` require `--label`: at most 100 characters, unique
+for the agent whatever its case (`[label_taken]` otherwise).
+
+`agent versions restore` **rewrites** the live configuration from a saved
+version. It previews first and prints the engine's warnings on stderr; a blocking
+one stops it before anything is written. The restore then sends the preview's
+hash of the live configuration, so an edit made in between answers `409` and
+nothing is restored: run it again to preview the new state.
+
+With Versioning on (`agent versioning get`), an agent serves its published
+version and every edit goes to a draft. `agent versions publish --label <text>`
+saves the draft as a new version and publishes it; `agent versions publish
+--version <label>` publishes a saved version again, the rollback, moving nothing
+else. `agent versions promote <slug> <version>` still works as a deprecated alias
+of the second form. Both forms preview first, as restore does: publishing the
+draft prints who changed each section and the agent's checks, which never block
+it; publishing a saved version prints its warnings, and a blocking one stops it
+before anything changes. Each then sends what the preview saw, so a draft or a
+published version changed in between is refused and left alone. A refusal names
+the engine's code in brackets (`[draft_changed]`, `[promote_blocked]`, …) and
+exits `2`, like every `4xx`. Publishing does not activate an inactive agent.
+`agent|org|workspace versioning set|unset` preview which agents a change turns
+off, whose unpublished drafts then go live, and need `--confirm <name>` when one
+does.
 
 `agent tasks run` is a real run — it calls the model and delivers to the task's
 outbound channel, exactly as the scheduler would. The engine starts it and answers
