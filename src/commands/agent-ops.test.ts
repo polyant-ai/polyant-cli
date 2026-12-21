@@ -690,5 +690,18 @@ describe("agent compliance reports", () => {
     );
 
     expect(h.calls[0].body).toMatchObject({ snapshotVersion: 3 });
+    expect(h.calls[0].body).not.toHaveProperty("type");
+  });
+
+  it("refuses the removed --type flag, saying every report is complete, before sending", async () => {
+    const h = harness([]);
+
+    await expect(
+      leaf(h.command, ["compliance", "reports"])(
+        ["acme", "--from", "2026-01-01", "--to", "2026-02-01", "--type", "full"],
+        context({ yes: true }),
+      ),
+    ).rejects.toThrow(/--type was removed: every report is complete/);
+    expect(h.calls).toHaveLength(0);
   });
 });

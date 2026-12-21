@@ -979,7 +979,11 @@ async function complianceSnapshots(args: string[], context: CommandContext | und
 async function complianceReports(args: string[], context: CommandContext | undefined, deps: ServiceDependencies): Promise<void> {
   const slug = requireSlug(args, "compliance reports");
   const options = args.slice(1);
-  assertKnown(options, { value: ["--id", "--from", "--to", "--type", "--snapshot", "--confirm"] }, "agent compliance reports option");
+  // Every report is complete: there is no type to choose, and the engine ignores one.
+  if (options.includes("--type")) {
+    throw new ConfigError("--type was removed: every report is complete, with every part. Drop --type.");
+  }
+  assertKnown(options, { value: ["--id", "--from", "--to", "--snapshot", "--confirm"] }, "agent compliance reports option");
   const id = takeValue(options, "--id");
   const from = takeValue(options, "--from");
   const to = takeValue(options, "--to");
@@ -999,7 +1003,6 @@ async function complianceReports(args: string[], context: CommandContext | undef
       body: {
         periodFrom: from,
         periodTo: to,
-        ...(takeValue(options, "--type") === undefined ? {} : { type: takeValue(options, "--type") }),
         ...(snapshot === undefined ? {} : { snapshotVersion: Number(snapshot) }),
       },
     });
@@ -1548,7 +1551,9 @@ itself is read one version at a time with --version <n>. An engine up to
     reports: {
       summary: "list compliance reports, show one, or generate one",
       usage: `Usage: polyant-cli agent compliance reports <slug> [--id <id>]
-       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--type <t>] [--snapshot <n>]`,
+       polyant-cli agent compliance reports <slug> --from <iso> --to <iso> [--snapshot <n>]
+
+Every report is complete.`,
       action: complianceReports,
       mutates: true,
     },
