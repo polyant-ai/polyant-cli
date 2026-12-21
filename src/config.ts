@@ -106,12 +106,24 @@ function optionalProd(name: string, value: unknown): boolean | undefined {
   return value;
 }
 
+/** Keychain items the CLI may read: only those created for it. */
+export const KEYCHAIN_SERVICE_PREFIX = "polyant-cli";
+
 function optionalKeychain(name: string, value: unknown): KeychainRef | undefined {
   if (value === undefined) return undefined;
   const valid = (field: unknown): field is string => typeof field === "string" && field.trim().length > 0;
   if (!isRecord(value) || !valid(value.service) || !valid(value.account)) {
     throw new ConfigError(
       `${CONFIG_FILE}: target "${name}" "keychain" needs non-empty strings "service" and "account".`,
+    );
+  }
+  // The coordinates come from a versioned file: without this limit a cloned
+  // repository could name any Keychain item, such as another tool's token, and
+  // have it sent as the bearer key to a baseUrl of its choosing.
+  if (!value.service.startsWith(KEYCHAIN_SERVICE_PREFIX)) {
+    throw new ConfigError(
+      `${CONFIG_FILE}: target "${name}" "keychain.service" must start with "${KEYCHAIN_SERVICE_PREFIX}" ` +
+        `(got ${JSON.stringify(value.service)}); the CLI reads only its own Keychain items.`,
     );
   }
   return { service: value.service, account: value.account };

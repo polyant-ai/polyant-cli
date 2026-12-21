@@ -258,8 +258,14 @@ describe("keychain key source", () => {
 
   it("should_reject_a_keychain_without_an_account", () => {
     expect(() =>
-      parseWorkspaceConfig(`targets:\n  dev:\n    baseUrl: http://a\n    keyEnv: K\n    keychain:\n      service: s\n`),
+      parseWorkspaceConfig(`targets:\n  dev:\n    baseUrl: http://a\n    keyEnv: K\n    keychain:\n      service: polyant-cli\n`),
     ).toThrow(/"service" and "account"/);
+  });
+
+  it("should_refuse_a_keychain_service_the_cli_does_not_own", () => {
+    expect(() =>
+      parseWorkspaceConfig(`targets:\n  dev:\n    baseUrl: http://a\n    keyEnv: K\n    keychain:\n      service: github.com\n      account: me\n`),
+    ).toThrow(/must start with "polyant-cli"/);
   });
 
   it("should_read_the_keychain_when_the_env_var_is_unset", () => {

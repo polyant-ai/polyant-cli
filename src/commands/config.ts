@@ -2,7 +2,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Command, CommandContext } from "../command.js";
-import { CONFIG_FILE, parseWorkspaceConfig, serializeWorkspaceConfig, type WorkspaceConfig } from "../config.js";
+import { CONFIG_FILE, parseWorkspaceConfig, serializeWorkspaceConfig, type TargetSpec, type WorkspaceConfig } from "../config.js";
 import { ConfigError } from "../exit.js";
 import { confirmMutation, type ConfirmationIO } from "../runtime/confirm.js";
 import { assertKnown, takeValue } from "../runtime/flags.js";
@@ -177,6 +177,11 @@ async function addTarget(args: string[], context: CommandContext | undefined, de
   await writeYaml(deps, text, yaml, `Add target ${name}`, [`Add target ${name} with key environment name ${keyEnv}.`], context);
 }
 
+function withoutProd(target: TargetSpec): Omit<TargetSpec, "prod"> {
+  const { prod: _prod, ...rest } = target;
+  return rest;
+}
+
 async function editTarget(args: string[], context: CommandContext | undefined, deps: ConfigCommandDependencies): Promise<void> {
   const [name] = args;
   if (name === undefined || name.startsWith("--")) throw new ConfigError("config target edit needs a target name.");
@@ -193,6 +198,9 @@ async function editTarget(args: string[], context: CommandContext | undefined, d
     targets: {
       ...config.targets,
       [name]: {
+        // Start from the declared target so fields this command does not edit,
+        // such as `keychain`, survive the rewrite.
+        ...withoutProd(target),
         baseUrl: context?.global.url ?? target.baseUrl,
         keyEnv: takeValue(options, "--key-env") ?? target.keyEnv,
         ...(prod ? { prod: true } : {}),

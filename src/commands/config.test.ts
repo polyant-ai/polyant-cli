@@ -255,6 +255,26 @@ describe("config target edit", () => {
     expect(stderr.join("")).toContain("Edit target dev");
     expect(writeFile).toHaveBeenCalledWith(expect.any(String), expect.stringContaining("prod: true"), "utf8");
   });
+
+  it("keeps_the_keychain_block_and_drops_prod_on_no_prod", async () => {
+    const writeFile = vi.fn(async (..._args: unknown[]) => {});
+    const { command } = capture({
+      fs: {
+        readFile: vi.fn(async () =>
+          "targets:\n  dev:\n    baseUrl: http://localhost:4000\n    keyEnv: POLYANT_KEY_DEV\n    prod: true\n    keychain:\n      service: polyant-cli\n      account: dev\n",
+        ),
+        writeFile,
+        rename: vi.fn(async () => {}),
+      },
+    });
+
+    await invoke(command, ["target", "edit", "dev", "--no-prod", "--yes"]);
+
+    const written = String(writeFile.mock.calls[0]?.[1]);
+    expect(written).toContain("service: polyant-cli");
+    expect(written).toContain("account: dev");
+    expect(written).not.toContain("prod: true");
+  });
 });
 
 describe("config target default", () => {
